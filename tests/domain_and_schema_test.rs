@@ -136,13 +136,68 @@ async fn domain_and_schema_tables_indexes_and_ticket_tier_check_constraints(_app
     .expect_err("nonexistent user_id must fail foreign key constraint");
     assert!(db::is_foreign_key_violation(&fk_err));
 
-    let event = Event::factory().create().await?;
+    // Verify 1 user = max 1 organizer (UNIQUE on organizers.user_id) and reviewed_by FK
+    let org_owner = User::factory().create().await?;
+    let org = Organizer::factory().for_(Organizer::user, &org_owner).create().await?;
+    let dup_org_err = db::query!(
+        "INSERT INTO organizers (user_id, name, slug, org_type, campus_location, description, contact_info) \
+         VALUES ({org_owner.id}, 'Second Org', 'second-org-unique-check', 'ukm', 'ketintang', 'desc', 'contact')"
+    )
+    .insert()
+    .await
+    .expect_err("duplicate organizers.user_id must fail UNIQUE constraint");
+    assert!(db::is_unique_violation(&dup_org_err));
+
+    let bad_reviewer_err = db::query!("UPDATE organizers SET reviewed_by = 99999999 WHERE id = {org.id}")
+        .update()
+        .await
+        .expect_err("nonexistent organizers.reviewed_by must fail foreign key constraint");
+    assert!(db::is_foreign_key_violation(&bad_reviewer_err));
+
+    let event = Event::factory().for_(Event::organizer, &org).create().await?;
     let tier = TicketTier::factory()
         .for_(TicketTier::event, &event)
         .state(|t, _| t.quota(5).sold_count(2).reserved_count(1))
         .create()
         .await?;
     assert_eq!(tier.available_quota(), 2);
+
+    let order = Order::factory()
+        .for_(Order::user, &plain_user)
+        .for_(Order::event, &event)
+        .for_(Order::ticket_tier, &tier)
+        .create()
+        .await?;
+    let zero_qty_err = db::query!("UPDATE orders SET quantity = 0 WHERE id = {order.id}")
+        .update()
+        .await
+        .expect_err("orders.quantity < 1 must fail CHECK constraint");
+    assert!(db::is_check_violation(&zero_qty_err));
+
+    let neg_unit_price_err = db::query!("UPDATE orders SET unit_price_idr = -1 WHERE id = {order.id}")
+        .update()
+        .await
+        .expect_err("orders.unit_price_idr < 0 must fail CHECK constraint");
+    assert!(db::is_check_violation(&neg_unit_price_err));
+
+    let neg_total_err = db::query!("UPDATE orders SET total_idr = -500 WHERE id = {order.id}")
+        .update()
+        .await
+        .expect_err("orders.total_idr < 0 must fail CHECK constraint");
+    assert!(db::is_check_violation(&neg_total_err));
+
+    let ticket = Ticket::factory()
+        .for_(Ticket::order, &order)
+        .for_(Ticket::event, &event)
+        .for_(Ticket::ticket_tier, &tier)
+        .for_(Ticket::user, &plain_user)
+        .create()
+        .await?;
+    let bad_checkin_staff_err = db::query!("UPDATE tickets SET checked_in_by = 99999999 WHERE id = {ticket.id}")
+        .update()
+        .await
+        .expect_err("nonexistent tickets.checked_in_by must fail foreign key constraint");
+    assert!(db::is_foreign_key_violation(&bad_checkin_staff_err));
 
     let oversell_err = db::query!("UPDATE ticket_tiers SET reserved_count = 4 WHERE id = {tier.id}")
         .update()
@@ -192,7 +247,7 @@ async fn domain_and_schema_models_eager_loading_and_enum_roundtrip(_app: Applica
     let organizer = Organizer::factory()
         .approved()
         .state(|o, _| {
-            o.faculty(Some(Faculty::FPsi))
+            o.faculty(Some(Faculty::LINTAS_FAKULTAS))
                 .campus_location(CampusLocation::LidahWetan)
         })
         .create()
@@ -257,6 +312,41 @@ async fn domain_and_schema_models_eager_loading_and_enum_roundtrip(_app: Applica
         .await?;
     assert_eq!(loaded_ticket.status, TicketStatus::Valid);
     assert_eq!(loaded_ticket.order.id, order.id);
+
+    // Assert raw SQLite TEXT column values stored by #[derive(Enum)]
+    let raw_event =
+        db::query!("SELECT faculty, campus_location, audience_type, status FROM events WHERE id = {event.id}")
+            .select_one()
+            .await?
+            .expect("raw event row must exist");
+    assert_eq!(raw_event.try_get::<String>("faculty")?, "FPsi");
+    assert_eq!(raw_event.try_get::<String>("campus_location")?, "lidah_wetan");
+    assert_eq!(raw_event.try_get::<String>("audience_type")?, "unesa_only");
+    assert_eq!(raw_event.try_get::<String>("status")?, "published");
+
+    let raw_org = db::query!("SELECT faculty, campus_location, status FROM organizers WHERE id = {organizer.id}")
+        .select_one()
+        .await?
+        .expect("raw organizer row must exist");
+    assert_eq!(
+        raw_org.try_get::<Option<String>>("faculty")?,
+        Some("LINTAS_FAKULTAS".to_string())
+    );
+    assert_eq!(raw_org.try_get::<String>("campus_location")?, "lidah_wetan");
+    assert_eq!(raw_org.try_get::<String>("status")?, "approved");
+
+    let raw_order = db::query!("SELECT status, payment_method FROM orders WHERE id = {order.id}")
+        .select_one()
+        .await?
+        .expect("raw order row must exist");
+    assert_eq!(raw_order.try_get::<String>("status")?, "paid");
+    assert_eq!(raw_order.try_get::<String>("payment_method")?, "simulated_qris");
+
+    let raw_ticket = db::query!("SELECT status FROM tickets WHERE id = {ticket.id}")
+        .select_one()
+        .await?
+        .expect("raw ticket row must exist");
+    assert_eq!(raw_ticket.try_get::<String>("status")?, "valid");
 
     Ok(())
 }
