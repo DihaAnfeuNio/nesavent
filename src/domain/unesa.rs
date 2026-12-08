@@ -1,0 +1,294 @@
+use std::fmt;
+use std::str::FromStr;
+
+use laravel::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParseDomainEnumError;
+
+impl fmt::Display for ParseDomainEnumError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("nilai domain UNESA tidak valid")
+    }
+}
+
+impl std::error::Error for ParseDomainEnumError {}
+
+macro_rules! impl_domain_enum {
+    ($ty:ident { $($variant:ident => ($val:literal, $label:literal)),+ $(,)? }) => {
+        impl $ty {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            pub const fn as_str(&self) -> &'static str {
+                match self {
+                    $(Self::$variant => $val),+
+                }
+            }
+
+            pub const fn label(&self) -> &'static str {
+                match self {
+                    $(Self::$variant => $label),+
+                }
+            }
+
+            pub const fn to_option(&self) -> SelectOption {
+                SelectOption {
+                    value: self.as_str(),
+                    label: self.label(),
+                }
+            }
+        }
+
+        impl fmt::Display for $ty {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+
+        impl FromStr for $ty {
+            type Err = ParseDomainEnumError;
+
+            fn from_str(s: &str) -> Result<Self, Self::Err> {
+                Self::ALL
+                    .iter()
+                    .copied()
+                    .find(|item| item.as_str() == s)
+                    .ok_or(ParseDomainEnumError)
+            }
+        }
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum CampusLocation {
+    Ketintang,
+    LidahWetan,
+    Magetan,
+    Online,
+}
+
+impl_domain_enum!(CampusLocation {
+    Ketintang => ("ketintang", "Kampus Ketintang (Surabaya)"),
+    LidahWetan => ("lidah_wetan", "Kampus Lidah Wetan (Surabaya)"),
+    Magetan => ("magetan", "Kampus 5 Magetan (PSDKU)"),
+    Online => ("online", "Online / Hybrid"),
+});
+
+#[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+pub enum Faculty {
+    FT,
+    FEB,
+    FMIPA,
+    FISIPOL,
+    FH,
+    FV,
+    FIP,
+    FBS,
+    FIKK,
+    FPsi,
+    FK,
+    FKP,
+    LINTAS_FAKULTAS,
+}
+
+impl_domain_enum!(Faculty {
+    FT => ("FT", "FT — Fakultas Teknik"),
+    FEB => ("FEB", "FEB — Fakultas Ekonomika dan Bisnis"),
+    FMIPA => ("FMIPA", "FMIPA — Fakultas Matematika dan Ilmu Pengetahuan Alam"),
+    FISIPOL => ("FISIPOL", "FISIPOL — Fakultas Ilmu Sosial dan Ilmu Politik"),
+    FH => ("FH", "FH — Fakultas Hukum"),
+    FV => ("FV", "FV — Fakultas Vokasi"),
+    FIP => ("FIP", "FIP — Fakultas Ilmu Pendidikan"),
+    FBS => ("FBS", "FBS — Fakultas Bahasa dan Seni"),
+    FIKK => ("FIKK", "FIKK — Fakultas Ilmu Keolahragaan dan Kesehatan"),
+    FPsi => ("FPsi", "FPsi — Fakultas Psikologi"),
+    FK => ("FK", "FK — Fakultas Kedokteran"),
+    FKP => ("FKP", "FKP — Fakultas Ketahanan Pangan"),
+    LINTAS_FAKULTAS => ("LINTAS_FAKULTAS", "Lintas Fakultas / Universitas"),
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum EventCategory {
+    SeminarWorkshop,
+    KonserHiburan,
+    KompetisiLomba,
+    OlahragaEsport,
+    SeniBudaya,
+    OrganisasiPelatihan,
+}
+
+impl_domain_enum!(EventCategory {
+    SeminarWorkshop => ("seminar_workshop", "Seminar & Workshop"),
+    KonserHiburan => ("konser_hiburan", "Konser & Hiburan"),
+    KompetisiLomba => ("kompetisi_lomba", "Kompetisi & Lomba"),
+    OlahragaEsport => ("olahraga_esport", "Olahraga & E-Sport"),
+    SeniBudaya => ("seni_budaya", "Seni & Budaya"),
+    OrganisasiPelatihan => ("organisasi_pelatihan", "Organisasi & Pelatihan"),
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum AudienceType {
+    Public,
+    UnesaOnly,
+}
+
+impl_domain_enum!(AudienceType {
+    Public => ("public", "Terbuka untuk Umum"),
+    UnesaOnly => ("unesa_only", "Khusus Civitas UNESA"),
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum OrgType {
+    Ukm,
+    Bem,
+    Hima,
+    Fakultas,
+    Komunitas,
+}
+
+impl_domain_enum!(OrgType {
+    Ukm => ("ukm", "UKM (Unit Kegiatan Mahasiswa)"),
+    Bem => ("bem", "BEM (Badan Eksekutif Mahasiswa)"),
+    Hima => ("hima", "HIMA (Himpunan Mahasiswa)"),
+    Fakultas => ("fakultas", "Fakultas / Prodi"),
+    Komunitas => ("komunitas", "Komunitas Kampus"),
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum UserRole {
+    User,
+    Admin,
+}
+
+impl_domain_enum!(UserRole {
+    User => ("user", "Pengguna"),
+    Admin => ("admin", "Admin"),
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum OrganizerStatus {
+    Pending,
+    Approved,
+    Rejected,
+    Suspended,
+}
+
+impl_domain_enum!(OrganizerStatus {
+    Pending => ("pending", "Menunggu Persetujuan"),
+    Approved => ("approved", "Disetujui"),
+    Rejected => ("rejected", "Ditolak"),
+    Suspended => ("suspended", "Ditangguhkan"),
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum EventStatus {
+    Draft,
+    Published,
+    Closed,
+    Cancelled,
+}
+
+impl_domain_enum!(EventStatus {
+    Draft => ("draft", "Draf"),
+    Published => ("published", "Dipublikasikan"),
+    Closed => ("closed", "Penjualan Ditutup"),
+    Cancelled => ("cancelled", "Dibatalkan"),
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderStatus {
+    Pending,
+    Paid,
+    Expired,
+    Cancelled,
+}
+
+impl_domain_enum!(OrderStatus {
+    Pending => ("pending", "Menunggu Pembayaran"),
+    Paid => ("paid", "Lunas"),
+    Expired => ("expired", "Kedaluwarsa"),
+    Cancelled => ("cancelled", "Dibatalkan"),
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketStatus {
+    Valid,
+    Cancelled,
+}
+
+impl_domain_enum!(TicketStatus {
+    Valid => ("valid", "Aktif"),
+    Cancelled => ("cancelled", "Dibatalkan"),
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentMethod {
+    SimulatedQris,
+    Free,
+}
+
+impl_domain_enum!(PaymentMethod {
+    SimulatedQris => ("simulated_qris", "Simulasi QRIS"),
+    Free => ("free", "Tiket Gratis"),
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct SelectOption {
+    pub value: &'static str,
+    pub label: &'static str,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UnesaReferenceOptions {
+    pub campuses: Vec<SelectOption>,
+    pub faculties: Vec<SelectOption>,
+    pub categories: Vec<SelectOption>,
+    pub audiences: Vec<SelectOption>,
+    pub org_types: Vec<SelectOption>,
+}
+
+/// Validates that a UNESA NIM consists strictly of 10 to 12 ASCII digits.
+pub fn is_valid_nim(nim: &str) -> bool {
+    (10..=12).contains(&nim.len()) && nim.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Checks whether an account satisfies UNESA civitas eligibility via official email domain
+/// or a valid NIM paired with a valid UNESA faculty.
+pub fn is_unesa_eligible(email: &str, nim: Option<&str>, faculty: Option<&str>) -> bool {
+    let normalized = email.trim().to_ascii_lowercase();
+    let has_unesa_email = normalized
+        .split_once('@')
+        .is_some_and(|(local, domain)| !local.is_empty() && matches!(domain, "mhs.unesa.ac.id" | "unesa.ac.id"));
+
+    if has_unesa_email {
+        return true;
+    }
+
+    let has_valid_nim = nim.is_some_and(is_valid_nim);
+    let has_valid_faculty = faculty.is_some_and(|value| value.parse::<Faculty>().is_ok());
+
+    has_valid_nim && has_valid_faculty
+}
+
+/// Returns labeled UNESA domain reference options for Inertia forms and catalog filters.
+pub fn unesa_reference_options() -> UnesaReferenceOptions {
+    UnesaReferenceOptions {
+        campuses: CampusLocation::ALL.iter().map(CampusLocation::to_option).collect(),
+        faculties: Faculty::ALL.iter().map(Faculty::to_option).collect(),
+        categories: EventCategory::ALL.iter().map(EventCategory::to_option).collect(),
+        audiences: AudienceType::ALL.iter().map(AudienceType::to_option).collect(),
+        org_types: OrgType::ALL.iter().map(OrgType::to_option).collect(),
+    }
+}
