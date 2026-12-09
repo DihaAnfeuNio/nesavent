@@ -101,12 +101,11 @@ npm run check
 npm run build
 ```
 
-## Dokumentasi & Roadmap v2
+## Dokumentasi & Roadmap Berikutnya
 
 - [Arah Visual & Sistem Desain (DESIGN.md)](DESIGN.md)
-- [Spesifikasi Desain v1](docs/superpowers/specs/2026-12-08-nesavent-design.md)
-- [Rencana Implementasi MVP v1](docs/superpowers/plans/2026-12-08-nesavent.md)
-- [Rencana Upgrade v2 (12 Task / 4 Fase)](docs/superpowers/plans/2026-12-09-nesavent-v2-upgrade.md)
+
+Rencana pengembangan tahap berikutnya mencakup rate limiting & batas hold kuota, verifikasi email civitas UNESA, audit log, domain events & notifikasi antrean, multi-staf panitia organizer, kode promo & waitlist, ekspor presensi CSV & e-sertifikat otomatis, integrasi gateway pembayaran QRIS live, Durable Workflows, Reverb broadcasting, profil PostgreSQL, dan Inertia SSR.
 
 ## Lisensi
 

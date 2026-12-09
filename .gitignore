@@ -21,3 +21,10 @@
 
 # Local SQLite database files
 /storage/app/*.sqlite*
+
+# AI agent instructions, skills, and internal planning docs
+.agents/
+skills-lock.json
+AGENTS.md
+CLAUDE.md
+docs/superpowers/
