@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { CalendarSearch, RotateCcw, Search, Sparkles } from 'lucide-react';
+import { CalendarSearch, RotateCcw, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,6 +32,7 @@ export default function Index({
     const [category, setCategory] = useState(filters.category ?? '');
     const [audience, setAudience] = useState(filters.audience ?? '');
     const [priceType, setPriceType] = useState(filters.price_type ?? '');
+    const [isFiltering, setIsFiltering] = useState(false);
 
     const applyFilters = (
         next: Partial<Record<'q' | 'campus' | 'faculty' | 'category' | 'audience' | 'price_type', string>>,
@@ -51,7 +52,12 @@ export default function Index({
                 clean[k] = v.trim();
             }
         }
-        router.get('/events', clean, { preserveState: true, preserveScroll: true });
+        router.get('/events', clean, {
+            preserveState: true,
+            preserveScroll: true,
+            onStart: () => setIsFiltering(true),
+            onFinish: () => setIsFiltering(false),
+        });
     };
 
     const handleSearch = (e: FormEvent) => {
@@ -66,7 +72,15 @@ export default function Index({
         setCategory('');
         setAudience('');
         setPriceType('');
-        router.get('/events', {}, { preserveState: true });
+        router.get(
+            '/events',
+            {},
+            {
+                preserveState: true,
+                onStart: () => setIsFiltering(true),
+                onFinish: () => setIsFiltering(false),
+            },
+        );
     };
 
     const hasActiveFilters = Boolean(q || campus || faculty || category || audience || priceType);
@@ -77,16 +91,18 @@ export default function Index({
                 <section className="relative overflow-hidden rounded-2xl border border-unesa-navy-deep bg-unesa-navy px-5 py-7 text-white shadow-sm sm:px-8 sm:py-10">
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                         <div className="max-w-2xl">
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-3 py-1 text-xs font-bold text-amber-300">
-                                <Sparkles className="size-3.5" />
-                                Universitas Negeri Surabaya
-                            </span>
-                            <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
+                            <div className="mb-3 flex items-center gap-2.5">
+                                <span className="h-1 w-12 rounded-xs bg-unesa-gold" aria-hidden="true" />
+                                <span className="text-xs font-bold tracking-wider text-amber-300 uppercase">
+                                    Universitas Negeri Surabaya
+                                </span>
+                            </div>
+                            <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
                                 Temukan Seminar, Festival, &amp; Lomba Resmi Kampus UNESA
                             </h1>
                             <p className="mt-2 text-sm leading-relaxed text-slate-200 sm:text-base">
                                 Jelajahi agenda UKM, BEM, HIMA, dan fakultas di Ketintang, Lidah Wetan, Moestopo,
-                                Magetan, hingga online — pesan tiket cepat dengan e-tiket QR instan.
+                                Magetan, hingga online. Pesan tiket cepat dengan e-tiket QR instan.
                             </p>
                         </div>
 
@@ -192,12 +208,19 @@ export default function Index({
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                        <span>
-                            Menampilkan <strong className="text-foreground">{events.length}</strong> event tersedia
+                        <span aria-live="polite">
+                            {isFiltering ? (
+                                'Memuat event yang sesuai...'
+                            ) : (
+                                <>
+                                    Menampilkan <strong className="text-foreground">{events.length}</strong> event
+                                    tersedia
+                                </>
+                            )}
                         </span>
                         {hasActiveFilters && (
-                            <Button variant="ghost" size="sm" onClick={resetFilters}>
-                                <RotateCcw data-icon="inline-start" />
+                            <Button variant="ghost" size="sm" disabled={isFiltering} onClick={resetFilters}>
+                                <RotateCcw data-icon="inline-start" aria-hidden="true" />
                                 Atur Ulang Filter
                             </Button>
                         )}
@@ -206,7 +229,7 @@ export default function Index({
 
                 {events.length === 0 ? (
                     <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card px-6 py-14 text-center">
-                        <CalendarSearch className="size-10 text-muted-foreground" />
+                        <CalendarSearch className="size-10 text-muted-foreground" aria-hidden="true" />
                         <div className="max-w-md">
                             <h2 className="text-lg font-bold text-foreground">Belum Ada Event yang Cocok</h2>
                             <p className="mt-1 text-sm text-muted-foreground">
@@ -220,9 +243,13 @@ export default function Index({
                         )}
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                        {events.map((ev) => (
-                            <EventCard key={ev.id} event={ev} />
+                    <div
+                        className={`grid grid-cols-1 gap-5 transition-opacity sm:grid-cols-2 lg:grid-cols-3 ${
+                            isFiltering ? 'opacity-60' : 'opacity-100'
+                        }`}
+                    >
+                        {events.map((ev, idx) => (
+                            <EventCard key={ev.id} event={ev} priority={idx === 0} />
                         ))}
                     </div>
                 )}

@@ -1,7 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { ArrowLeft, ShieldAlert } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { AppLayout } from '@/layouts/AppLayout';
 
 interface Props {
@@ -43,7 +43,9 @@ export default function Error({ error }: Props) {
                                 HTTP {error.status}
                             </span>
                         </div>
-                        <CardTitle className="mt-1 text-2xl text-white">{info.title}</CardTitle>
+                        <h1 className="mt-1 text-2xl leading-tight font-bold tracking-tight text-white">
+                            {info.title}
+                        </h1>
                         <CardDescription className="text-slate-200">{info.detail}</CardDescription>
                     </CardHeader>
                     <CardContent className="flex flex-col gap-4 pt-5">

@@ -128,75 +128,91 @@ export default function Dashboard({
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {organizers.map((org) => (
-                                            <TableRow key={org.id}>
-                                                <TableCell>
-                                                    <div className="flex flex-col gap-1">
-                                                        <span className="font-bold text-foreground">{org.name}</span>
-                                                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                                                            <span>{ORG_TYPE_LABELS[org.org_type]}</span>
-                                                            <CampusBadge campus={org.campus_location} />
-                                                        </div>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="text-xs">
-                                                    <p className="font-semibold text-foreground">
-                                                        {org.user?.name ?? '-'}
-                                                    </p>
-                                                    <p className="text-muted-foreground">{org.user?.email ?? ''}</p>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex flex-col gap-1">
-                                                        <OrganizerStatusBadge status={org.status} />
-                                                        {org.rejection_reason && (
-                                                            <span className="max-w-xs truncate text-[11px] text-muted-foreground">
-                                                                {org.rejection_reason}
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="text-right">
-                                                    <div className="inline-flex flex-wrap justify-end gap-2">
-                                                        {org.status === 'pending' && (
-                                                            <>
-                                                                <Button size="sm" onClick={() => handleApprove(org.id)}>
-                                                                    <CheckCircle2 data-icon="inline-start" />
-                                                                    Setujui
-                                                                </Button>
-                                                                <Button
-                                                                    variant="destructive"
-                                                                    size="sm"
-                                                                    onClick={() => setRejectTarget(org)}
-                                                                >
-                                                                    <XCircle data-icon="inline-start" />
-                                                                    Tolak
-                                                                </Button>
-                                                            </>
-                                                        )}
-                                                        {org.status === 'approved' && (
-                                                            <Button
-                                                                variant="outline"
-                                                                size="sm"
-                                                                onClick={() => handleSuspend(org.id)}
-                                                                className="text-destructive hover:text-destructive"
-                                                            >
-                                                                <ShieldAlert data-icon="inline-start" />
-                                                                Tangguhkan
-                                                            </Button>
-                                                        )}
-                                                        {org.status === 'suspended' && (
-                                                            <Button
-                                                                variant="secondary"
-                                                                size="sm"
-                                                                onClick={() => handleUnsuspend(org.id)}
-                                                            >
-                                                                Aktifkan Lagi
-                                                            </Button>
-                                                        )}
-                                                    </div>
+                                        {organizers.length === 0 ? (
+                                            <TableRow>
+                                                <TableCell
+                                                    colSpan={4}
+                                                    className="py-8 text-center text-muted-foreground"
+                                                >
+                                                    Belum ada pengajuan atau akun organizer terdaftar.
                                                 </TableCell>
                                             </TableRow>
-                                        ))}
+                                        ) : (
+                                            organizers.map((org) => (
+                                                <TableRow key={org.id}>
+                                                    <TableCell>
+                                                        <div className="flex flex-col gap-1">
+                                                            <span className="font-bold text-foreground">
+                                                                {org.name}
+                                                            </span>
+                                                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                                                                <span>{ORG_TYPE_LABELS[org.org_type]}</span>
+                                                                <CampusBadge campus={org.campus_location} />
+                                                            </div>
+                                                        </div>
+                                                    </TableCell>
+                                                    <TableCell className="text-xs">
+                                                        <p className="font-semibold text-foreground">
+                                                            {org.user?.name ?? '-'}
+                                                        </p>
+                                                        <p className="text-muted-foreground">{org.user?.email ?? ''}</p>
+                                                    </TableCell>
+                                                    <TableCell>
+                                                        <div className="flex flex-col gap-1">
+                                                            <OrganizerStatusBadge status={org.status} />
+                                                            {org.rejection_reason && (
+                                                                <span className="max-w-xs truncate text-[11px] text-muted-foreground">
+                                                                    {org.rejection_reason}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </TableCell>
+                                                    <TableCell className="text-right">
+                                                        <div className="inline-flex flex-wrap justify-end gap-2">
+                                                            {org.status === 'pending' && (
+                                                                <>
+                                                                    <Button
+                                                                        size="sm"
+                                                                        onClick={() => handleApprove(org.id)}
+                                                                    >
+                                                                        <CheckCircle2 data-icon="inline-start" />
+                                                                        Setujui
+                                                                    </Button>
+                                                                    <Button
+                                                                        variant="destructive"
+                                                                        size="sm"
+                                                                        onClick={() => setRejectTarget(org)}
+                                                                    >
+                                                                        <XCircle data-icon="inline-start" />
+                                                                        Tolak
+                                                                    </Button>
+                                                                </>
+                                                            )}
+                                                            {org.status === 'approved' && (
+                                                                <Button
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    onClick={() => handleSuspend(org.id)}
+                                                                    className="text-destructive hover:text-destructive"
+                                                                >
+                                                                    <ShieldAlert data-icon="inline-start" />
+                                                                    Tangguhkan
+                                                                </Button>
+                                                            )}
+                                                            {org.status === 'suspended' && (
+                                                                <Button
+                                                                    variant="secondary"
+                                                                    size="sm"
+                                                                    onClick={() => handleUnsuspend(org.id)}
+                                                                >
+                                                                    Aktifkan Lagi
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    </TableCell>
+                                                </TableRow>
+                                            ))
+                                        )}
                                     </TableBody>
                                 </Table>
                             </CardContent>
@@ -223,27 +239,41 @@ export default function Dashboard({
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {events.map((ev) => {
-                                            const sold = (ev.ticket_tiers ?? []).reduce((s, t) => s + t.sold_count, 0);
-                                            const quota = (ev.ticket_tiers ?? []).reduce((s, t) => s + t.quota, 0);
-                                            return (
-                                                <TableRow key={ev.id}>
-                                                    <TableCell className="font-semibold">{ev.title}</TableCell>
-                                                    <TableCell className="text-xs text-muted-foreground">
-                                                        {ev.organizer?.name ?? '-'}
-                                                    </TableCell>
-                                                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                                                        {formatDateTimeId(ev.start_at)}
-                                                    </TableCell>
-                                                    <TableCell>
-                                                        <EventStatusBadge status={ev.status} />
-                                                    </TableCell>
-                                                    <TableCell className="font-mono text-xs">
-                                                        {sold} / {quota}
-                                                    </TableCell>
-                                                </TableRow>
-                                            );
-                                        })}
+                                        {events.length === 0 ? (
+                                            <TableRow>
+                                                <TableCell
+                                                    colSpan={5}
+                                                    className="py-8 text-center text-muted-foreground"
+                                                >
+                                                    Belum ada event yang didaftarkan oleh organizer.
+                                                </TableCell>
+                                            </TableRow>
+                                        ) : (
+                                            events.map((ev) => {
+                                                const sold = (ev.ticket_tiers ?? []).reduce(
+                                                    (s, t) => s + t.sold_count,
+                                                    0,
+                                                );
+                                                const quota = (ev.ticket_tiers ?? []).reduce((s, t) => s + t.quota, 0);
+                                                return (
+                                                    <TableRow key={ev.id}>
+                                                        <TableCell className="font-semibold">{ev.title}</TableCell>
+                                                        <TableCell className="text-xs text-muted-foreground">
+                                                            {ev.organizer?.name ?? '-'}
+                                                        </TableCell>
+                                                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                                                            {formatDateTimeId(ev.start_at)}
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            <EventStatusBadge status={ev.status} />
+                                                        </TableCell>
+                                                        <TableCell className="font-mono text-xs">
+                                                            {sold} / {quota}
+                                                        </TableCell>
+                                                    </TableRow>
+                                                );
+                                            })
+                                        )}
                                     </TableBody>
                                 </Table>
                             </CardContent>

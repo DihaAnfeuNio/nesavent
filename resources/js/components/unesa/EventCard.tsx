@@ -3,10 +3,10 @@ import { CalendarDays, MapPin, Ticket, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardFooter } from '@/components/ui/card';
 import { AudienceBadge, CampusBadge } from '@/components/unesa/CampusBadge';
-import { CATEGORY_LABELS, formatDateTimeId, formatRupiah, posterUrl } from '@/lib/format';
+import { CAMPUS_LABELS, CATEGORY_LABELS, formatDateTimeId, formatRupiah, posterUrl } from '@/lib/format';
 import type { PublicEventCard } from '@/types/nesavent';
 
-export function EventCard({ event }: { event: PublicEventCard }) {
+export function EventCard({ event, priority = false }: { event: PublicEventCard; priority?: boolean }) {
     const imgUrl = posterUrl(event.poster_path);
 
     const priceLabel =
@@ -17,25 +17,34 @@ export function EventCard({ event }: { event: PublicEventCard }) {
               : `Mulai ${formatRupiah(event.min_price_idr)}`;
 
     return (
-        <Link href={`/events/${event.slug}`} className="group block h-full">
-            <Card className="h-full overflow-hidden transition-all duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md">
+        <Link
+            href={`/events/${event.slug}`}
+            className="group block h-full rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+            <Card className="h-full overflow-hidden transition-[transform,border-color,box-shadow] duration-200 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md group-active:translate-y-0">
                 <div className="relative aspect-[16/10] w-full overflow-hidden bg-unesa-navy">
                     {imgUrl ? (
                         <img
                             src={imgUrl}
                             alt={`Poster ${event.title}`}
+                            width={640}
+                            height={400}
                             className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
-                            loading="lazy"
+                            loading={priority ? 'eager' : 'lazy'}
+                            fetchPriority={priority ? 'high' : undefined}
                         />
                     ) : (
-                        <div className="flex size-full flex-col justify-between bg-gradient-to-br from-unesa-navy via-unesa-navy to-unesa-navy-deep p-4 text-white">
+                        <div className="flex size-full flex-col justify-between bg-gradient-to-br from-unesa-navy via-unesa-navy to-unesa-navy-deep p-4 pt-12 text-white">
                             <div className="flex items-center justify-between gap-2">
                                 <span className="rounded-md border border-white/20 bg-white/10 px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase">
                                     {event.faculty}
                                 </span>
-                                <span className="text-[11px] font-medium text-amber-300">UNESA Event</span>
+                                <span className="text-[11px] font-medium text-amber-300">
+                                    {CAMPUS_LABELS[event.campus_location] ?? event.campus_location}
+                                </span>
                             </div>
                             <div>
+                                <div className="mb-2 h-1 w-10 rounded-xs bg-unesa-gold" aria-hidden="true" />
                                 <p className="line-clamp-2 text-base font-extrabold leading-snug tracking-tight text-white">
                                     {event.title}
                                 </p>
@@ -58,9 +67,9 @@ export function EventCard({ event }: { event: PublicEventCard }) {
                     </div>
 
                     <div className="flex flex-col gap-1">
-                        <h3 className="line-clamp-2 text-base font-bold leading-snug text-foreground group-hover:text-primary">
+                        <h2 className="line-clamp-2 text-base font-bold leading-snug text-foreground group-hover:text-primary">
                             {event.title}
-                        </h3>
+                        </h2>
                         <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{event.summary}</p>
                     </div>
 

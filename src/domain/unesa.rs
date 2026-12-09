@@ -97,18 +97,18 @@ pub enum Faculty {
 }
 
 impl_domain_enum!(Faculty {
-    FT => ("FT", "FT — Fakultas Teknik"),
-    FEB => ("FEB", "FEB — Fakultas Ekonomika dan Bisnis"),
-    FMIPA => ("FMIPA", "FMIPA — Fakultas Matematika dan Ilmu Pengetahuan Alam"),
-    FISIPOL => ("FISIPOL", "FISIPOL — Fakultas Ilmu Sosial dan Ilmu Politik"),
-    FH => ("FH", "FH — Fakultas Hukum"),
-    FV => ("FV", "FV — Fakultas Vokasi"),
-    FIP => ("FIP", "FIP — Fakultas Ilmu Pendidikan"),
-    FBS => ("FBS", "FBS — Fakultas Bahasa dan Seni"),
-    FIKK => ("FIKK", "FIKK — Fakultas Ilmu Keolahragaan dan Kesehatan"),
-    FPsi => ("FPsi", "FPsi — Fakultas Psikologi"),
-    FK => ("FK", "FK — Fakultas Kedokteran"),
-    FKP => ("FKP", "FKP — Fakultas Ketahanan Pangan"),
+    FT => ("FT", "FT: Fakultas Teknik"),
+    FEB => ("FEB", "FEB: Fakultas Ekonomika dan Bisnis"),
+    FMIPA => ("FMIPA", "FMIPA: Fakultas Matematika dan Ilmu Pengetahuan Alam"),
+    FISIPOL => ("FISIPOL", "FISIPOL: Fakultas Ilmu Sosial dan Ilmu Politik"),
+    FH => ("FH", "FH: Fakultas Hukum"),
+    FV => ("FV", "FV: Fakultas Vokasi"),
+    FIP => ("FIP", "FIP: Fakultas Ilmu Pendidikan"),
+    FBS => ("FBS", "FBS: Fakultas Bahasa dan Seni"),
+    FIKK => ("FIKK", "FIKK: Fakultas Ilmu Keolahragaan dan Kesehatan"),
+    FPsi => ("FPsi", "FPsi: Fakultas Psikologi"),
+    FK => ("FK", "FK: Fakultas Kedokteran"),
+    FKP => ("FKP", "FKP: Fakultas Ketahanan Pangan"),
     LINTAS_FAKULTAS => ("LINTAS_FAKULTAS", "Lintas Fakultas / Universitas"),
 });
 

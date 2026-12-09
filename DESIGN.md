@@ -56,7 +56,7 @@ Palet dibatasi pada 2 warna inti, 1 warna aksen terukur, warna netral permukaan,
 
 - **Target Sans-Serif Utama:** `Plus Jakarta Sans`
   - *Alasan karakter merek:* Bentuk huruf geometris-humanis dengan bukaan lebar menjaga keterbacaan judul acara Bahasa Indonesia yang panjang, nyaman di mata mahasiswa pada layar ponsel, dan terasa lebih hidup dibanding font bawaan standar.
-  - *Catatan status implementasi:* Saat ini [app.css](file:///Users/nio/Coding/nesavent/resources/css/app.css) masih memuat `Geist Variable` bawaan starter kit dan dijadwalkan beralih ke `Plus Jakarta Sans` pada refactor UI/v2.
+  - *Status implementasi:* Aktif di [app.css](file:///Users/nio/Coding/nesavent/resources/css/app.css) melalui `@fontsource-variable/plus-jakarta-sans`.
 - **Monospace Fungsional:** `ui-monospace`, `SFMono-Regular`, `Menlo`, `Consolas`
   - *Alasan karakter merek:* Digunakan khusus pada data mesin agar mudah dibedakan digitnya saat verifikasi gerbang: kode tiket (`NSV-XXXX-XXXX`), kode pesanan (`ORD-...`), NIM (10-12 digit), penghitung mundur (`MM:SS`), dan payload QR `v1....`. Tidak digunakan untuk judul dekoratif.
 

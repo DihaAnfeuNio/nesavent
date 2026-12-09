@@ -49,7 +49,10 @@ export function AppLayout({ title, children }: { title: string; children: React.
             <header className="sticky top-0 z-30 border-b border-unesa-navy-deep bg-unesa-navy text-white shadow-sm">
                 <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
                     <div className="flex items-center gap-6">
-                        <Link href="/" className="flex items-center gap-2.5 focus-visible:outline-unesa-gold">
+                        <Link
+                            href="/"
+                            className="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                        >
                             <span className="flex size-9 items-center justify-center rounded-lg bg-unesa-gold text-base font-black text-slate-950 shadow-xs">
                                 N
                             </span>
@@ -65,13 +68,13 @@ export function AppLayout({ title, children }: { title: string; children: React.
                             <Link
                                 href="/"
                                 className={cn(
-                                    'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors',
+                                    'inline-flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold',
                                     currentUrl === '/' || currentUrl.startsWith('/events')
                                         ? 'bg-white/15 text-white'
                                         : 'text-slate-200 hover:bg-white/10 hover:text-white',
                                 )}
                             >
-                                <CalendarDays className="size-4" />
+                                <CalendarDays className="size-4" aria-hidden="true" />
                                 Katalog Event
                             </Link>
 
@@ -79,13 +82,13 @@ export function AppLayout({ title, children }: { title: string; children: React.
                                 <Link
                                     href="/tickets"
                                     className={cn(
-                                        'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors',
+                                        'inline-flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold',
                                         currentUrl.startsWith('/tickets') || currentUrl.startsWith('/orders')
                                             ? 'bg-white/15 text-white'
                                             : 'text-slate-200 hover:bg-white/10 hover:text-white',
                                     )}
                                 >
-                                    <Ticket className="size-4" />
+                                    <Ticket className="size-4" aria-hidden="true" />
                                     Tiket Saya
                                 </Link>
                             )}
@@ -94,13 +97,13 @@ export function AppLayout({ title, children }: { title: string; children: React.
                                 <Link
                                     href="/organizer"
                                     className={cn(
-                                        'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors',
+                                        'inline-flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold',
                                         currentUrl.startsWith('/organizer')
                                             ? 'bg-white/15 text-white'
                                             : 'text-slate-200 hover:bg-white/10 hover:text-white',
                                     )}
                                 >
-                                    <LayoutDashboard className="size-4" />
+                                    <LayoutDashboard className="size-4" aria-hidden="true" />
                                     Portal Organizer
                                 </Link>
                             )}
@@ -109,13 +112,13 @@ export function AppLayout({ title, children }: { title: string; children: React.
                                 <Link
                                     href="/organizer/apply"
                                     className={cn(
-                                        'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors',
+                                        'inline-flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold',
                                         currentUrl.startsWith('/organizer/apply')
                                             ? 'bg-white/15 text-white'
                                             : 'text-slate-200 hover:bg-white/10 hover:text-white',
                                     )}
                                 >
-                                    <LayoutDashboard className="size-4" />
+                                    <LayoutDashboard className="size-4" aria-hidden="true" />
                                     Ajukan Organizer
                                 </Link>
                             )}
@@ -124,13 +127,13 @@ export function AppLayout({ title, children }: { title: string; children: React.
                                 <Link
                                     href="/admin"
                                     className={cn(
-                                        'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors',
+                                        'inline-flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold',
                                         currentUrl.startsWith('/admin')
                                             ? 'bg-white/15 text-white'
                                             : 'text-slate-200 hover:bg-white/10 hover:text-white',
                                     )}
                                 >
-                                    <ShieldCheck className="size-4" />
+                                    <ShieldCheck className="size-4" aria-hidden="true" />
                                     Panel Admin
                                 </Link>
                             )}
@@ -186,9 +189,14 @@ export function AppLayout({ title, children }: { title: string; children: React.
                         aria-label={mobileOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
                         aria-expanded={mobileOpen}
                         onClick={() => setMobileOpen((prev) => !prev)}
-                        className="inline-flex size-10 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-white md:hidden"
+                        className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold md:hidden"
                     >
-                        {mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}
+                        {mobileOpen ? (
+                            <X className="size-4" aria-hidden="true" />
+                        ) : (
+                            <Menu className="size-4" aria-hidden="true" />
+                        )}
+                        <span>{mobileOpen ? 'Tutup' : 'Menu'}</span>
                     </button>
                 </div>
 
@@ -304,9 +312,9 @@ export function AppLayout({ title, children }: { title: string; children: React.
                             type="button"
                             aria-label="Tutup notifikasi"
                             onClick={() => setVisibleToast(null)}
-                            className="rounded-md p-1 text-emerald-800 hover:bg-emerald-100"
+                            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-emerald-800 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                         >
-                            <X className="size-4" />
+                            <X className="size-4" aria-hidden="true" />
                         </button>
                     </div>
                 </div>
@@ -317,7 +325,7 @@ export function AppLayout({ title, children }: { title: string; children: React.
             <footer className="border-t border-border bg-card py-6 text-xs text-muted-foreground">
                 <div className="mx-auto flex w-full max-w-7xl flex-col items-start justify-between gap-2 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
                     <p className="font-semibold text-foreground">
-                        Nesavent — Platform Ticketing & Event Kampus Universitas Negeri Surabaya
+                        Nesavent: Platform Tiket &amp; Event Kampus Universitas Negeri Surabaya
                     </p>
                     <p>
                         Kampus 1 Ketintang • Kampus 2 Lidah Wetan • Kampus 3 Moestopo • Kampus 5 Magetan • Hybrid/Online

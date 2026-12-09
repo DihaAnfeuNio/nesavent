@@ -1,8 +1,8 @@
 import { Link, useForm } from '@inertiajs/react';
-import { LogIn, ShieldCheck } from 'lucide-react';
+import { LogIn } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { AppLayout } from '@/layouts/AppLayout';
@@ -24,11 +24,15 @@ export default function Login() {
             <div className="mx-auto flex w-full max-w-md flex-col gap-6 py-4 sm:py-8">
                 <Card className="border-primary/15 shadow-sm">
                     <CardHeader className="border-b border-border/70 bg-secondary/40">
-                        <div className="mb-1 inline-flex w-fit items-center gap-1.5 rounded-full bg-unesa-gold-soft px-3 py-1 text-xs font-bold text-amber-900">
-                            <ShieldCheck className="size-3.5" />
-                            Portal Tiket Kampus UNESA
+                        <div className="mb-1 flex items-center gap-2">
+                            <span className="h-1 w-8 rounded-xs bg-unesa-gold" aria-hidden="true" />
+                            <span className="text-xs font-bold tracking-wider text-primary uppercase">
+                                Portal Tiket Kampus UNESA
+                            </span>
                         </div>
-                        <CardTitle className="text-2xl">Masuk ke Nesavent</CardTitle>
+                        <h1 className="text-2xl leading-tight font-bold tracking-tight text-foreground">
+                            Masuk ke Nesavent
+                        </h1>
                         <CardDescription>Gunakan email mahasiswa/staf UNESA atau akun terdaftar Anda.</CardDescription>
                     </CardHeader>
 

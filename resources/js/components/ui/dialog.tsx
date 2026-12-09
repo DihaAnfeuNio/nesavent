@@ -31,17 +31,19 @@ export function Dialog({
             onClick={() => onOpenChange(false)}
         >
             <div
-                className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-border bg-card p-6 shadow-xl sm:rounded-2xl"
+                tabIndex={-1}
+                autoFocus
+                className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-border bg-card p-6 shadow-xl focus:outline-none sm:rounded-2xl"
                 onClick={(e) => e.stopPropagation()}
             >
                 <Button
                     variant="ghost"
                     size="icon"
                     aria-label="Tutup dialog"
-                    className="absolute top-4 right-4 size-8"
+                    className="absolute top-3 right-3 size-11"
                     onClick={() => onOpenChange(false)}
                 >
-                    <X />
+                    <X aria-hidden="true" />
                 </Button>
                 {children}
             </div>

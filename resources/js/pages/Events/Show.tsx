@@ -1,7 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { ArrowLeft, Building2, CalendarDays, MapPin, Tag, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { AudienceBadge, CampusBadge, FacultyBadge } from '@/components/unesa/CampusBadge';
 import { CheckoutDrawer } from '@/components/unesa/CheckoutDrawer';
@@ -44,15 +44,18 @@ export default function Show({
 
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
                     <div className="flex flex-col gap-6 lg:col-span-7">
-                        <div className="overflow-hidden rounded-2xl border border-border bg-unesa-navy shadow-xs">
+                        <div className="aspect-[16/10] w-full overflow-hidden rounded-2xl border border-border bg-unesa-navy shadow-xs">
                             {imgUrl ? (
                                 <img
                                     src={imgUrl}
                                     alt={`Poster ${event.title}`}
-                                    className="max-h-96 w-full object-cover"
+                                    width={1200}
+                                    height={750}
+                                    fetchPriority="high"
+                                    className="size-full object-cover"
                                 />
                             ) : (
-                                <div className="flex min-h-56 flex-col justify-between bg-gradient-to-br from-unesa-navy via-unesa-navy to-unesa-navy-deep p-6 text-white sm:p-8">
+                                <div className="flex size-full flex-col justify-between bg-gradient-to-br from-unesa-navy via-unesa-navy to-unesa-navy-deep p-6 text-white sm:p-8">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <span className="rounded-md border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-bold tracking-wide uppercase">
                                             {CATEGORY_LABELS[event.category] ?? event.category}
@@ -61,11 +64,12 @@ export default function Show({
                                             Universitas Negeri Surabaya
                                         </span>
                                     </div>
-                                    <div className="mt-8">
+                                    <div className="mt-6">
+                                        <div className="mb-3 h-1 w-14 rounded-xs bg-unesa-gold" aria-hidden="true" />
                                         <p className="text-xs font-semibold text-amber-300">{organizer.name}</p>
-                                        <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                                        <p className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
                                             {event.title}
-                                        </h2>
+                                        </p>
                                     </div>
                                 </div>
                             )}
@@ -78,11 +82,13 @@ export default function Show({
                                     <FacultyBadge faculty={event.faculty} />
                                     <AudienceBadge audience={event.audience_type} />
                                     <Badge variant="outline">
-                                        <Tag className="size-3" />
+                                        <Tag className="size-3" aria-hidden="true" />
                                         {CATEGORY_LABELS[event.category] ?? event.category}
                                     </Badge>
                                 </div>
-                                <CardTitle className="text-2xl sm:text-3xl">{event.title}</CardTitle>
+                                <h1 className="text-2xl leading-tight font-bold tracking-tight text-foreground sm:text-3xl">
+                                    {event.title}
+                                </h1>
                                 <p className="mt-1 text-sm leading-relaxed text-muted-foreground sm:text-base">
                                     {event.summary}
                                 </p>
@@ -136,7 +142,7 @@ export default function Show({
                                 </div>
 
                                 <div className="flex flex-col gap-2">
-                                    <h3 className="text-base font-bold text-foreground">Tentang Acara Ini</h3>
+                                    <h2 className="text-base font-bold text-foreground">Tentang Acara Ini</h2>
                                     <p className="whitespace-pre-line text-sm leading-relaxed text-foreground/90">
                                         {event.description}
                                     </p>

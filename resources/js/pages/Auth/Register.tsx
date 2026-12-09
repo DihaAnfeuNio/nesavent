@@ -1,8 +1,8 @@
 import { Link, useForm } from '@inertiajs/react';
-import { GraduationCap, UserPlus } from 'lucide-react';
+import { UserPlus } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -39,11 +39,15 @@ export default function Register({ options }: { options: UnesaReferenceOptions }
             <div className="mx-auto flex w-full max-w-xl flex-col gap-6 py-4 sm:py-6">
                 <Card className="border-primary/15 shadow-sm">
                     <CardHeader className="border-b border-border/70 bg-secondary/40">
-                        <div className="mb-1 inline-flex w-fit items-center gap-1.5 rounded-full bg-unesa-gold-soft px-3 py-1 text-xs font-bold text-amber-900">
-                            <GraduationCap className="size-3.5" />
-                            Akun Mahasiswa, Civitas & Umum
+                        <div className="mb-1 flex items-center gap-2">
+                            <span className="h-1 w-8 rounded-xs bg-unesa-gold" aria-hidden="true" />
+                            <span className="text-xs font-bold tracking-wider text-primary uppercase">
+                                Akun Mahasiswa, Civitas &amp; Umum
+                            </span>
                         </div>
-                        <CardTitle className="text-2xl">Daftar Akun Nesavent</CardTitle>
+                        <h1 className="text-2xl leading-tight font-bold tracking-tight text-foreground">
+                            Daftar Akun Nesavent
+                        </h1>
                         <CardDescription>
                             Lengkapi identitas UNESA Anda agar langsung memenuhi syarat event khusus civitas UNESA.
                         </CardDescription>
@@ -59,7 +63,7 @@ export default function Register({ options }: { options: UnesaReferenceOptions }
                                         required
                                         value={form.data.name}
                                         onChange={(e) => form.setData('name', e.target.value)}
-                                        placeholder="Contoh: Nadia Putri Rahmawati"
+                                        placeholder="Nama lengkap sesuai KTM atau KTP"
                                         aria-invalid={Boolean(form.errors.name)}
                                     />
                                     <FieldError message={form.errors.name} />
@@ -115,7 +119,7 @@ export default function Register({ options }: { options: UnesaReferenceOptions }
                                 <Separator className="my-1" />
 
                                 <p className="text-xs font-bold tracking-wider text-primary uppercase">
-                                    Identitas Kampus UNESA (Opsional — bisa diisi nanti)
+                                    Identitas Kampus UNESA (Opsional, bisa diisi nanti)
                                 </p>
 
                                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

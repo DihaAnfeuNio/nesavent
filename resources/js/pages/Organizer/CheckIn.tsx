@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, Search, XCircle } from 'lucide-
 import { useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -100,7 +100,7 @@ export default function CheckIn({
                     </Link>
                 </div>
 
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
                     <Card>
                         <CardHeader className="pb-2">
                             <CardDescription>Total Tiket Sah</CardDescription>
@@ -203,8 +203,17 @@ export default function CheckIn({
                             <TableBody>
                                 {filteredAttendees.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={4} className="text-center text-muted-foreground">
-                                            Tidak ada data peserta yang cocok.
+                                        <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
+                                            {attendees.length === 0 ? (
+                                                'Belum ada tiket yang diterbitkan untuk event ini.'
+                                            ) : (
+                                                <div className="flex flex-col items-center gap-2">
+                                                    <span>Tidak ada peserta yang cocok dengan pencarian Anda.</span>
+                                                    <Button variant="outline" size="sm" onClick={() => setSearch('')}>
+                                                        Hapus Pencarian
+                                                    </Button>
+                                                </div>
+                                            )}
                                         </TableCell>
                                     </TableRow>
                                 ) : (

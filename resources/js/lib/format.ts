@@ -19,18 +19,18 @@ export const CAMPUS_LABELS: Record<CampusLocation, string> = {
 };
 
 export const FACULTY_LABELS: Record<Faculty, string> = {
-    FT: 'FT — Teknik',
-    FEB: 'FEB — Ekonomika & Bisnis',
-    FMIPA: 'FMIPA — MIPA',
-    FISIPOL: 'FISIPOL — Ilmu Sosial & Politik',
-    FH: 'FH — Hukum',
-    FV: 'FV — Vokasi',
-    FIP: 'FIP — Ilmu Pendidikan',
-    FBS: 'FBS — Bahasa & Seni',
-    FIKK: 'FIKK — Keolahragaan & Kesehatan',
-    FPsi: 'FPsi — Psikologi',
-    FK: 'FK — Kedokteran',
-    FKP: 'FKP — Ketahanan Pangan',
+    FT: 'FT: Teknik',
+    FEB: 'FEB: Ekonomika & Bisnis',
+    FMIPA: 'FMIPA: MIPA',
+    FISIPOL: 'FISIPOL: Ilmu Sosial & Politik',
+    FH: 'FH: Hukum',
+    FV: 'FV: Vokasi',
+    FIP: 'FIP: Ilmu Pendidikan',
+    FBS: 'FBS: Bahasa & Seni',
+    FIKK: 'FIKK: Keolahragaan & Kesehatan',
+    FPsi: 'FPsi: Psikologi',
+    FK: 'FK: Kedokteran',
+    FKP: 'FKP: Ketahanan Pangan',
     LINTAS_FAKULTAS: 'Lintas Fakultas',
 };
 

@@ -2,7 +2,7 @@ import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/react';
 
 void createInertiaApp({
-    title: (title) => (title ? `${title} — Nesavent UNESA` : 'Nesavent — Tiket & Event Kampus UNESA'),
+    title: (title) => (title ? `${title} | Nesavent UNESA` : 'Nesavent: Tiket & Event Kampus UNESA'),
     serverHead: true,
     progress: {
         color: '#D99B16',

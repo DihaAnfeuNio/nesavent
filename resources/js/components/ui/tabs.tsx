@@ -58,7 +58,7 @@ export function TabsTrigger({
             aria-selected={active}
             onClick={() => ctx?.onValueChange(value)}
             className={cn(
-                'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-all cursor-pointer',
+                'inline-flex min-h-11 items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:translate-y-px',
                 active ? 'bg-card text-primary shadow-2xs' : 'text-muted-foreground hover:text-foreground',
                 className,
             )}

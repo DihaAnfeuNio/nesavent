@@ -45,27 +45,29 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                     </div>
                 </CardHeader>
 
-                <CardContent className="flex flex-col gap-5 p-5 sm:flex-row sm:items-center">
-                    <div className="flex flex-col items-center gap-2 self-center rounded-xl border border-border bg-white p-3 sm:self-start">
-                        <QRCodeSVG
-                            value={ticket.qr_payload}
-                            size={136}
-                            level="M"
-                            includeMargin={false}
-                            className={isCancelled ? 'opacity-30 grayscale' : ''}
-                        />
+                <CardContent className="flex flex-col gap-0 p-0 sm:flex-row sm:items-stretch">
+                    <div className="flex flex-col items-center gap-2 border-b border-dashed border-border bg-muted/20 p-5 sm:border-r sm:border-b-0">
+                        <div className="rounded-xl border border-border bg-white p-3 shadow-xs">
+                            <QRCodeSVG
+                                value={ticket.qr_payload}
+                                size={136}
+                                level="M"
+                                includeMargin={false}
+                                className={isCancelled ? 'opacity-30 grayscale' : ''}
+                            />
+                        </div>
                         <code className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-bold tracking-wider text-foreground">
                             {ticket.ticket_code}
                         </code>
                         {!isCancelled && (
                             <Button variant="outline" size="sm" onClick={() => setZoomOpen(true)} className="w-full">
-                                <Maximize2 data-icon="inline-start" />
+                                <Maximize2 data-icon="inline-start" aria-hidden="true" />
                                 Perbesar QR
                             </Button>
                         )}
                     </div>
 
-                    <div className="flex min-w-0 flex-1 flex-col gap-2.5 text-sm">
+                    <div className="flex min-w-0 flex-1 flex-col gap-2.5 p-5 text-sm">
                         <div className="flex items-start gap-2">
                             <User className="mt-0.5 size-4 shrink-0 text-primary" />
                             <div>
