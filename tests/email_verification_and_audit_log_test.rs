@@ -1,5 +1,7 @@
 use app::domain::unesa::EventStatus;
 use app::models::{AuditLog, Event, Organizer, TicketTier, User};
+use app::services::audit::AuditContext;
+use app::services::event_lifecycle::{UpdateTierParams, transition_event_status, update_ticket_tier};
 use laravel::auth::{InvalidVerificationLink, MustVerifyEmail, VerificationEmail};
 use laravel::mail;
 use laravel::testing::prelude::*;
@@ -311,6 +313,79 @@ async fn audit_logs_record_admin_moderation_and_organizer_critical_actions_and_r
             .missing("actor.remember_token")
             .etc()
     });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn audit_log_uses_live_in_tx_event_status_and_previous_quota(_app: Application) -> laravel::Result<()> {
+    let owner = User::factory().unesa_student().create().await?;
+    let org = Organizer::factory()
+        .for_(Organizer::user, &owner)
+        .approved()
+        .create()
+        .await?;
+    let stale_draft_event = Event::factory().for_(Event::organizer, &org).create().await?;
+    let tier = TicketTier::factory()
+        .for_(TicketTier::event, &stale_draft_event)
+        .state(|t, _| t.quota(40))
+        .create()
+        .await?;
+
+    // Publish event in DB while caller still holds a stale Draft Event copy,
+    // and first bump quota to 60 in DB so live previous_quota is 60 (not 40).
+    transition_event_status(stale_draft_event.id, EventStatus::Published, None)
+        .await
+        .expect("publish event");
+    update_ticket_tier(
+        &stale_draft_event,
+        tier.id,
+        UpdateTierParams {
+            name: tier.name.clone(),
+            description: tier.description.clone(),
+            price_idr: tier.price_idr,
+            quota: 60,
+            max_per_order: tier.max_per_order,
+            sales_start_at: tier.sales_start_at,
+            sales_end_at: tier.sales_end_at,
+            is_active: tier.is_active,
+            sort_order: tier.sort_order,
+        },
+        None,
+    )
+    .await
+    .expect("bump quota to 60");
+
+    let audit_ctx = AuditContext {
+        actor_user_id: Some(owner.id),
+        ip: Some("203.0.113.77".to_string()),
+    };
+    update_ticket_tier(
+        &stale_draft_event,
+        tier.id,
+        UpdateTierParams {
+            name: tier.name.clone(),
+            description: tier.description.clone(),
+            price_idr: tier.price_idr,
+            quota: 90,
+            max_per_order: tier.max_per_order,
+            sales_start_at: tier.sales_start_at,
+            sales_end_at: tier.sales_end_at,
+            is_active: tier.is_active,
+            sort_order: tier.sort_order,
+        },
+        Some(&audit_ctx),
+    )
+    .await
+    .expect("update quota to 90 with live in-tx audit");
+
+    let logs = AuditLog::query().order_by(AuditLog::id.desc()).get().await?;
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0].action, "tier.quota_update");
+    assert_eq!(logs[0].ip_address.as_deref(), Some("203.0.113.77"));
+    let meta: serde_json::Value = serde_json::from_str(&logs[0].metadata_json).expect("valid audit json");
+    assert_eq!(meta["previous_quota"], 60);
+    assert_eq!(meta["new_quota"], 90);
 
     Ok(())
 }

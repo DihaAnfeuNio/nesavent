@@ -7,6 +7,7 @@ use laravel::time::Timestamp;
 
 use crate::domain::unesa::EventStatus;
 use crate::models::{Event, Order, TicketTier};
+use crate::services::audit::{self, AuditContext};
 use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
 
 pub const MAX_POSTER_BYTES: usize = 2 * 1024 * 1024;
@@ -191,7 +192,11 @@ pub fn can_transition_status(current: EventStatus, target: EventStatus) -> Resul
 }
 
 /// Transitions an event's lifecycle status, performing an atomic multi-table cascade on `cancelled`.
-pub async fn transition_event_status(event_id: i64, target: EventStatus) -> Result<Event, LifecycleError> {
+pub async fn transition_event_status(
+    event_id: i64,
+    target: EventStatus,
+    audit_ctx: Option<&AuditContext>,
+) -> Result<Event, LifecycleError> {
     let event = Event::find(event_id)
         .await?
         .ok_or_else(|| LifecycleError::NotFound("Event tidak ditemukan.".into()))?;
@@ -205,16 +210,18 @@ pub async fn transition_event_status(event_id: i64, target: EventStatus) -> Resu
     }
 
     let now_str = format_sqlite_timestamp(laravel::now().timestamp());
+    let audit_ctx = audit_ctx.cloned();
 
     with_immediate_tx::<(), LifecycleError, _>(move |conn| {
         Box::pin(async move {
-            let current_status: Option<(String,)> = sqlx::query_as("SELECT status FROM events WHERE id = ?")
-                .bind(event_id)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+            let current_event: Option<(i64, String, String, String)> =
+                sqlx::query_as("SELECT organizer_id, title, slug, status FROM events WHERE id = ?")
+                    .bind(event_id)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .map_err(laravel::Error::from)?;
 
-            let Some((status_raw,)) = current_status else {
+            let Some((organizer_id, title, slug, status_raw)) = current_event else {
                 return Err(LifecycleError::NotFound("Event tidak ditemukan.".into()));
             };
 
@@ -272,6 +279,25 @@ pub async fn transition_event_status(event_id: i64, target: EventStatus) -> Resu
                 .await
                 .map_err(laravel::Error::from)?;
 
+            if let Some(ctx) = audit_ctx.as_ref() {
+                audit::record_in_tx(
+                    conn,
+                    ctx.actor_user_id,
+                    "event.cancel",
+                    "event",
+                    event_id,
+                    serde_json::json!({
+                        "event_title": title,
+                        "event_slug": slug,
+                        "organizer_id": organizer_id,
+                        "previous_status": current.as_str(),
+                        "new_status": "cancelled",
+                    }),
+                    ctx.ip.as_deref(),
+                )
+                .await?;
+            }
+
             Ok(())
         })
     })
@@ -282,30 +308,14 @@ pub async fn transition_event_status(event_id: i64, target: EventStatus) -> Resu
         .ok_or_else(|| LifecycleError::NotFound("Event tidak ditemukan.".into()))
 }
 
-/// Updates an existing ticket tier while enforcing `quota >= sold_count + reserved_count`.
+/// Updates an existing ticket tier atomically while enforcing `quota >= sold_count + reserved_count`
+/// and recording an in-transaction audit entry when a published event tier's quota changes.
 pub async fn update_ticket_tier(
     event: &Event,
     tier_id: i64,
     input: UpdateTierParams,
+    audit_ctx: Option<&AuditContext>,
 ) -> Result<TicketTier, LifecycleError> {
-    if event.status == EventStatus::Cancelled {
-        return Err(LifecycleError::validation(
-            "status",
-            "Tier pada event yang sudah dibatalkan tidak dapat diubah.",
-        ));
-    }
-
-    let Some(mut tier) = TicketTier::query()
-        .filter(TicketTier::id.eq(tier_id))
-        .filter(TicketTier::event_id.eq(event.id))
-        .first()
-        .await?
-    else {
-        return Err(LifecycleError::NotFound(
-            "Tier tiket tidak ditemukan pada event ini.".into(),
-        ));
-    };
-
     if input.price_idr < 0 {
         return Err(LifecycleError::validation(
             "price_idr",
@@ -322,28 +332,109 @@ pub async fn update_ticket_tier(
         ));
     }
 
-    let committed = tier.sold_count + tier.reserved_count;
-    if input.quota < committed {
-        return Err(LifecycleError::validation(
-            "quota",
-            format!("Kuota tidak boleh lebih kecil dari jumlah tiket terjual dan sedang dipesan ({committed})."),
-        ));
-    }
+    let event_id = event.id;
+    let now_str = format_sqlite_timestamp(laravel::now().timestamp());
+    let sales_start_str = input.sales_start_at.map(format_sqlite_timestamp);
+    let sales_end_str = input.sales_end_at.map(format_sqlite_timestamp);
+    let audit_ctx = audit_ctx.cloned();
 
-    update!(tier {
-        name: input.name,
-        description: input.description,
-        price_idr: input.price_idr,
-        quota: input.quota,
-        max_per_order: input.max_per_order,
-        sales_start_at: input.sales_start_at,
-        sales_end_at: input.sales_end_at,
-        is_active: input.is_active,
-        sort_order: input.sort_order,
+    with_immediate_tx::<(), LifecycleError, _>(move |conn| {
+        Box::pin(async move {
+            let event_row: Option<(String, String)> = sqlx::query_as("SELECT title, status FROM events WHERE id = ?")
+                .bind(event_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?;
+            let Some((event_title, event_status_raw)) = event_row else {
+                return Err(LifecycleError::NotFound("Event tidak ditemukan.".into()));
+            };
+
+            let current_event_status: EventStatus = event_status_raw
+                .parse()
+                .map_err(|_| LifecycleError::validation("status", "Status event di basis data tidak valid."))?;
+            if current_event_status == EventStatus::Cancelled {
+                return Err(LifecycleError::validation(
+                    "status",
+                    "Tier pada event yang sudah dibatalkan tidak dapat diubah.",
+                ));
+            }
+
+            let tier_row: Option<(i64, i64, i64)> = sqlx::query_as(
+                "SELECT quota, sold_count, reserved_count FROM ticket_tiers WHERE id = ? AND event_id = ?",
+            )
+            .bind(tier_id)
+            .bind(event_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(laravel::Error::from)?;
+            let Some((previous_quota, sold_count, reserved_count)) = tier_row else {
+                return Err(LifecycleError::NotFound(
+                    "Tier tiket tidak ditemukan pada event ini.".into(),
+                ));
+            };
+
+            let committed = sold_count + reserved_count;
+            if input.quota < committed {
+                return Err(LifecycleError::validation(
+                    "quota",
+                    format!(
+                        "Kuota tidak boleh lebih kecil dari jumlah tiket terjual dan sedang dipesan ({committed})."
+                    ),
+                ));
+            }
+
+            sqlx::query(
+                "UPDATE ticket_tiers \
+                 SET name = ?, description = ?, price_idr = ?, quota = ?, max_per_order = ?, \
+                     sales_start_at = ?, sales_end_at = ?, is_active = ?, sort_order = ?, updated_at = ? \
+                 WHERE id = ? AND event_id = ?",
+            )
+            .bind(&input.name)
+            .bind(&input.description)
+            .bind(input.price_idr)
+            .bind(input.quota)
+            .bind(input.max_per_order)
+            .bind(&sales_start_str)
+            .bind(&sales_end_str)
+            .bind(i64::from(input.is_active))
+            .bind(input.sort_order)
+            .bind(&now_str)
+            .bind(tier_id)
+            .bind(event_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(laravel::Error::from)?;
+
+            if current_event_status == EventStatus::Published
+                && previous_quota != input.quota
+                && let Some(ctx) = audit_ctx.as_ref()
+            {
+                audit::record_in_tx(
+                    conn,
+                    ctx.actor_user_id,
+                    "tier.quota_update",
+                    "ticket_tier",
+                    tier_id,
+                    serde_json::json!({
+                        "event_id": event_id,
+                        "event_title": event_title,
+                        "tier_name": input.name,
+                        "previous_quota": previous_quota,
+                        "new_quota": input.quota,
+                    }),
+                    ctx.ip.as_deref(),
+                )
+                .await?;
+            }
+
+            Ok(())
+        })
     })
     .await?;
 
-    Ok(tier)
+    TicketTier::find(tier_id)
+        .await?
+        .ok_or_else(|| LifecycleError::NotFound("Tier tiket tidak ditemukan pada event ini.".into()))
 }
 
 /// Deletes an unused ticket tier (`sold_count + reserved_count == 0` and zero orders).

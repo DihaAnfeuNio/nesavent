@@ -434,6 +434,7 @@ async fn organizer_events_tier_quota_and_delete_guards_and_draft_deletion_work(
             is_active: true,
             sort_order: 1,
         },
+        None,
     )
     .await
     .expect_err("lowering quota below sold+reserved must fail");
@@ -610,7 +611,7 @@ async fn organizer_events_cancellation_cascade_is_atomic_and_final(app: Applicat
         .await
         .assert_unprocessable();
     assert!(matches!(
-        transition_event_status(event.id, EventStatus::Published).await,
+        transition_event_status(event.id, EventStatus::Published, None).await,
         Err(LifecycleError::Validation { .. })
     ));
 

@@ -1,5 +1,5 @@
+use laravel::db::sqlx;
 use laravel::inertia::{self, Page, props};
-use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 use serde::Serialize;
@@ -8,6 +8,7 @@ use crate::domain::unesa::{EventStatus, OrderStatus, OrganizerStatus};
 use crate::models::{AuditLog, Event, Order, Organizer, User};
 use crate::policies::AdminPolicy;
 use crate::services::audit;
+use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
 
 #[laravel::input]
 #[validate(authorize(AdminPolicy::access))]
@@ -101,43 +102,156 @@ pub async fn dashboard(Authenticated(admin): Authenticated<User>) -> laravel::Re
     ))
 }
 
-/// Approves a pending organizer application and records reviewer metadata.
+enum RejectionReasonOp {
+    Clear,
+    Set(String),
+    Keep,
+}
+
+enum ModerationError {
+    Validation(&'static str),
+    NotFound,
+    Internal(laravel::Error),
+}
+
+impl From<laravel::Error> for ModerationError {
+    fn from(err: laravel::Error) -> Self {
+        Self::Internal(err)
+    }
+}
+
+async fn moderate_organizer(
+    admin_id: i64,
+    organizer_id: i64,
+    expected_status: OrganizerStatus,
+    invalid_status_msg: &'static str,
+    next_status: OrganizerStatus,
+    reason_op: RejectionReasonOp,
+    audit_action: &'static str,
+    ip: String,
+) -> laravel::Result<()> {
+    let now_str = format_sqlite_timestamp(laravel::now().timestamp());
+
+    let res = with_immediate_tx::<(), ModerationError, _>(move |conn| {
+        Box::pin(async move {
+            let row: Option<(String, String)> = sqlx::query_as("SELECT name, status FROM organizers WHERE id = ?")
+                .bind(organizer_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?;
+
+            let Some((organizer_name, status_raw)) = row else {
+                return Err(ModerationError::NotFound);
+            };
+
+            let current_status: OrganizerStatus = status_raw
+                .parse()
+                .map_err(|_| ModerationError::Validation("Status organizer di basis data tidak valid."))?;
+
+            if current_status != expected_status {
+                return Err(ModerationError::Validation(invalid_status_msg));
+            }
+
+            let mut metadata = serde_json::json!({
+                "organizer_name": organizer_name,
+                "previous_status": current_status.as_str(),
+                "new_status": next_status.as_str(),
+            });
+
+            let updated = match reason_op {
+                RejectionReasonOp::Clear => sqlx::query(
+                    "UPDATE organizers \
+                         SET status = ?, rejection_reason = NULL, reviewed_by = ?, reviewed_at = ?, updated_at = ? \
+                         WHERE id = ? AND status = ?",
+                )
+                .bind(next_status.as_str())
+                .bind(admin_id)
+                .bind(&now_str)
+                .bind(&now_str)
+                .bind(organizer_id)
+                .bind(expected_status.as_str())
+                .execute(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?,
+                RejectionReasonOp::Set(reason) => {
+                    metadata["reason"] = serde_json::Value::String(reason.clone());
+                    sqlx::query(
+                        "UPDATE organizers \
+                         SET status = ?, rejection_reason = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? \
+                         WHERE id = ? AND status = ?",
+                    )
+                    .bind(next_status.as_str())
+                    .bind(reason)
+                    .bind(admin_id)
+                    .bind(&now_str)
+                    .bind(&now_str)
+                    .bind(organizer_id)
+                    .bind(expected_status.as_str())
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(laravel::Error::from)?
+                }
+                RejectionReasonOp::Keep => sqlx::query(
+                    "UPDATE organizers \
+                         SET status = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? \
+                         WHERE id = ? AND status = ?",
+                )
+                .bind(next_status.as_str())
+                .bind(admin_id)
+                .bind(&now_str)
+                .bind(&now_str)
+                .bind(organizer_id)
+                .bind(expected_status.as_str())
+                .execute(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?,
+            };
+
+            if updated.rows_affected() != 1 {
+                return Err(ModerationError::Validation(invalid_status_msg));
+            }
+
+            audit::record_in_tx(
+                conn,
+                Some(admin_id),
+                audit_action,
+                "organizer",
+                organizer_id,
+                metadata,
+                Some(&ip),
+            )
+            .await?;
+
+            Ok(())
+        })
+    })
+    .await;
+
+    match res {
+        Ok(()) => Ok(()),
+        Err(ModerationError::Validation(msg)) => laravel::validation::invalid!(status => msg),
+        Err(ModerationError::NotFound) => laravel::abort!(404, "Pengajuan organizer tidak ditemukan."),
+        Err(ModerationError::Internal(err)) => Err(err),
+    }
+}
+
+/// Approves a pending organizer application and records reviewer metadata atomically with audit log.
 pub async fn approve(
     Authenticated(admin): Authenticated<User>,
-    mut organizer: Organizer,
+    organizer: Organizer,
     request: Request,
 ) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
-    if organizer.status != OrganizerStatus::Pending {
-        laravel::validation::invalid!(
-            status => "Hanya pengajuan berstatus menunggu persetujuan yang dapat disetujui."
-        );
-    }
-
-    let organizer_id = organizer.id;
-    let organizer_name = organizer.name.clone();
-
-    update!(organizer {
-        status: OrganizerStatus::Approved,
-        rejection_reason: None::<String>,
-        reviewed_by: Some(admin.id),
-        reviewed_at: Some(laravel::now().timestamp()),
-    })
-    .await?;
-
-    let ip = request.ip().to_string();
-    audit::record(
-        Some(admin.id),
+    moderate_organizer(
+        admin.id,
+        organizer.id,
+        OrganizerStatus::Pending,
+        "Hanya pengajuan berstatus menunggu persetujuan yang dapat disetujui.",
+        OrganizerStatus::Approved,
+        RejectionReasonOp::Clear,
         "organizer.approve",
-        "organizer",
-        organizer_id,
-        serde_json::json!({
-            "organizer_name": organizer_name,
-            "previous_status": "pending",
-            "new_status": "approved",
-        }),
-        Some(&ip),
+        request.ip().to_string(),
     )
     .await?;
 
@@ -146,46 +260,24 @@ pub async fn approve(
     Ok(Redirect::to("/admin"))
 }
 
-/// Rejects a pending organizer application with a mandatory revision reason.
+/// Rejects a pending organizer application with a mandatory revision reason atomically with audit log.
 pub async fn reject(
     Authenticated(admin): Authenticated<User>,
-    mut organizer: Organizer,
+    organizer: Organizer,
     input: ValidRequest<RejectOrganizerInput>,
 ) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
-    if organizer.status != OrganizerStatus::Pending {
-        laravel::validation::invalid!(
-            status => "Hanya pengajuan berstatus menunggu persetujuan yang dapat ditolak."
-        );
-    }
-
     let (form, request) = input.into_parts();
-    let reason = form.rejection_reason;
-    let organizer_id = organizer.id;
-    let organizer_name = organizer.name.clone();
-
-    update!(organizer {
-        status: OrganizerStatus::Rejected,
-        rejection_reason: Some(reason.clone()),
-        reviewed_by: Some(admin.id),
-        reviewed_at: Some(laravel::now().timestamp()),
-    })
-    .await?;
-
-    let ip = request.ip().to_string();
-    audit::record(
-        Some(admin.id),
+    moderate_organizer(
+        admin.id,
+        organizer.id,
+        OrganizerStatus::Pending,
+        "Hanya pengajuan berstatus menunggu persetujuan yang dapat ditolak.",
+        OrganizerStatus::Rejected,
+        RejectionReasonOp::Set(form.rejection_reason),
         "organizer.reject",
-        "organizer",
-        organizer_id,
-        serde_json::json!({
-            "organizer_name": organizer_name,
-            "previous_status": "pending",
-            "new_status": "rejected",
-            "reason": reason,
-        }),
-        Some(&ip),
+        request.ip().to_string(),
     )
     .await?;
 
@@ -194,40 +286,23 @@ pub async fn reject(
     Ok(Redirect::to("/admin"))
 }
 
-/// Suspends an approved organizer account.
+/// Suspends an approved organizer account atomically with audit log.
 pub async fn suspend(
     Authenticated(admin): Authenticated<User>,
-    mut organizer: Organizer,
+    organizer: Organizer,
     request: Request,
 ) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
-    if organizer.status != OrganizerStatus::Approved {
-        laravel::validation::invalid!(status => "Hanya organizer aktif yang dapat ditangguhkan.");
-    }
-
-    let organizer_id = organizer.id;
-    let organizer_name = organizer.name.clone();
-
-    update!(organizer {
-        status: OrganizerStatus::Suspended,
-        reviewed_by: Some(admin.id),
-        reviewed_at: Some(laravel::now().timestamp()),
-    })
-    .await?;
-
-    let ip = request.ip().to_string();
-    audit::record(
-        Some(admin.id),
+    moderate_organizer(
+        admin.id,
+        organizer.id,
+        OrganizerStatus::Approved,
+        "Hanya organizer aktif yang dapat ditangguhkan.",
+        OrganizerStatus::Suspended,
+        RejectionReasonOp::Keep,
         "organizer.suspend",
-        "organizer",
-        organizer_id,
-        serde_json::json!({
-            "organizer_name": organizer_name,
-            "previous_status": "approved",
-            "new_status": "suspended",
-        }),
-        Some(&ip),
+        request.ip().to_string(),
     )
     .await?;
 
@@ -236,42 +311,23 @@ pub async fn suspend(
     Ok(Redirect::to("/admin"))
 }
 
-/// Reactivates a suspended organizer back to approved status.
+/// Reactivates a suspended organizer back to approved status atomically with audit log.
 pub async fn unsuspend(
     Authenticated(admin): Authenticated<User>,
-    mut organizer: Organizer,
+    organizer: Organizer,
     request: Request,
 ) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
-    if organizer.status != OrganizerStatus::Suspended {
-        laravel::validation::invalid!(
-            status => "Hanya organizer yang ditangguhkan yang dapat diaktifkan kembali."
-        );
-    }
-
-    let organizer_id = organizer.id;
-    let organizer_name = organizer.name.clone();
-
-    update!(organizer {
-        status: OrganizerStatus::Approved,
-        reviewed_by: Some(admin.id),
-        reviewed_at: Some(laravel::now().timestamp()),
-    })
-    .await?;
-
-    let ip = request.ip().to_string();
-    audit::record(
-        Some(admin.id),
+    moderate_organizer(
+        admin.id,
+        organizer.id,
+        OrganizerStatus::Suspended,
+        "Hanya organizer yang ditangguhkan yang dapat diaktifkan kembali.",
+        OrganizerStatus::Approved,
+        RejectionReasonOp::Keep,
         "organizer.unsuspend",
-        "organizer",
-        organizer_id,
-        serde_json::json!({
-            "organizer_name": organizer_name,
-            "previous_status": "suspended",
-            "new_status": "approved",
-        }),
-        Some(&ip),
+        request.ip().to_string(),
     )
     .await?;
 
