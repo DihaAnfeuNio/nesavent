@@ -268,22 +268,41 @@ pub fn is_valid_nim(nim: &str) -> bool {
     (10..=12).contains(&nim.len()) && nim.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Returns true if the email address uses an `@mhs.unesa.ac.id` or `@unesa.ac.id` domain.
+pub fn is_unesa_email(email: &str) -> bool {
+    let normalized = email.trim().to_ascii_lowercase();
+    normalized
+        .split_once('@')
+        .is_some_and(|(local, domain)| !local.is_empty() && matches!(domain, "mhs.unesa.ac.id" | "unesa.ac.id"))
+}
+
 /// Checks whether an account satisfies UNESA civitas eligibility via official email domain
 /// or a valid NIM paired with a valid UNESA faculty.
 pub fn is_unesa_eligible(email: &str, nim: Option<&str>, faculty: Option<&str>) -> bool {
-    let normalized = email.trim().to_ascii_lowercase();
-    let has_unesa_email = normalized
-        .split_once('@')
-        .is_some_and(|(local, domain)| !local.is_empty() && matches!(domain, "mhs.unesa.ac.id" | "unesa.ac.id"));
+    is_unesa_eligible_with_verification(email, true, nim, faculty, false)
+}
 
-    if has_unesa_email {
-        return true;
-    }
-
+/// Checks UNESA civitas eligibility while optionally requiring verified email ownership
+/// when eligibility is claimed solely via `@mhs.unesa.ac.id` or `@unesa.ac.id`.
+pub fn is_unesa_eligible_with_verification(
+    email: &str,
+    email_verified: bool,
+    nim: Option<&str>,
+    faculty: Option<&str>,
+    require_verified_email: bool,
+) -> bool {
     let has_valid_nim = nim.is_some_and(is_valid_nim);
     let has_valid_faculty = faculty.is_some_and(|value| value.parse::<Faculty>().is_ok());
 
-    has_valid_nim && has_valid_faculty
+    if has_valid_nim && has_valid_faculty {
+        return true;
+    }
+
+    if is_unesa_email(email) {
+        return !require_verified_email || email_verified;
+    }
+
+    false
 }
 
 /// Returns labeled UNESA domain reference options for Inertia forms and catalog filters.

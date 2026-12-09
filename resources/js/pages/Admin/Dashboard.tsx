@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
-import { Building2, CheckCircle2, ShieldAlert, Ticket, TrendingUp, XCircle } from 'lucide-react';
+import { Building2, CheckCircle2, History, ShieldAlert, Ticket, TrendingUp, XCircle } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -11,7 +12,40 @@ import { Textarea } from '@/components/ui/textarea';
 import { CampusBadge, EventStatusBadge, OrganizerStatusBadge } from '@/components/unesa/CampusBadge';
 import { DashboardLayout } from '@/layouts/DashboardLayout';
 import { ORG_TYPE_LABELS, formatDateTimeId, formatRupiah } from '@/lib/format';
-import type { OrganizerEventModel, OrganizerFull } from '@/types/nesavent';
+import type { AuditLogItem, OrganizerEventModel, OrganizerFull } from '@/types/nesavent';
+
+const AUDIT_ACTION_META: Record<
+    string,
+    { label: string; variant: 'success' | 'destructive' | 'warning' | 'secondary' | 'default' }
+> = {
+    'organizer.approve': { label: 'Setujui Organizer', variant: 'success' },
+    'organizer.reject': { label: 'Tolak Organizer', variant: 'destructive' },
+    'organizer.suspend': { label: 'Tangguhkan Organizer', variant: 'warning' },
+    'organizer.unsuspend': { label: 'Aktifkan Organizer', variant: 'default' },
+    'event.cancel': { label: 'Batalkan Event', variant: 'destructive' },
+    'tier.quota_update': { label: 'Ubah Kuota Tier', variant: 'secondary' },
+};
+
+const AUDIT_TARGET_LABELS: Record<string, string> = {
+    organizer: 'Organizer',
+    event: 'Event',
+    ticket_tier: 'Tier Tiket',
+};
+
+function parseAuditMetadata(raw: string): Array<{ key: string; value: string }> {
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return Object.entries(parsed as Record<string, unknown>).map(([key, val]) => ({
+                key,
+                value: typeof val === 'string' ? val : JSON.stringify(val),
+            }));
+        }
+    } catch {
+        // Fallback to raw string when metadata is not a JSON object.
+    }
+    return raw ? [{ key: 'info', value: raw }] : [];
+}
 
 interface AdminStats {
     total_organizers: number;
@@ -28,10 +62,12 @@ export default function Dashboard({
     organizers,
     events,
     stats,
+    audit_logs,
 }: {
     organizers: OrganizerFull[];
     events: OrganizerEventModel[];
     stats: AdminStats;
+    audit_logs: AuditLogItem[];
 }) {
     const [tab, setTab] = useState('organizers');
     const [rejectTarget, setRejectTarget] = useState<OrganizerFull | null>(null);
@@ -107,6 +143,10 @@ export default function Dashboard({
                     <TabsList>
                         <TabsTrigger value="organizers">Moderasi Organizer ({organizers.length})</TabsTrigger>
                         <TabsTrigger value="events">Monitoring Event ({events.length})</TabsTrigger>
+                        <TabsTrigger value="audit">
+                            <History className="size-4" aria-hidden="true" />
+                            Log Audit ({audit_logs.length})
+                        </TabsTrigger>
                     </TabsList>
 
                     <TabsContent value="organizers">
@@ -269,6 +309,105 @@ export default function Dashboard({
                                                         </TableCell>
                                                         <TableCell className="font-mono text-xs">
                                                             {sold} / {quota}
+                                                        </TableCell>
+                                                    </TableRow>
+                                                );
+                                            })
+                                        )}
+                                    </TableBody>
+                                </Table>
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+
+                    <TabsContent value="audit">
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>Log Audit Aktivitas Kritis</CardTitle>
+                                <CardDescription>
+                                    Catatan permanen moderasi organizer, pembatalan event, dan perubahan kuota tier
+                                    event tayang.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>Waktu</TableHead>
+                                            <TableHead>Aktor</TableHead>
+                                            <TableHead>Aksi</TableHead>
+                                            <TableHead>Target</TableHead>
+                                            <TableHead>IP</TableHead>
+                                            <TableHead>Metadata</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {audit_logs.length === 0 ? (
+                                            <TableRow>
+                                                <TableCell
+                                                    colSpan={6}
+                                                    className="py-8 text-center text-muted-foreground"
+                                                >
+                                                    Belum ada aktivitas audit yang tercatat.
+                                                </TableCell>
+                                            </TableRow>
+                                        ) : (
+                                            audit_logs.map((log) => {
+                                                const meta = AUDIT_ACTION_META[log.action];
+                                                const entries = parseAuditMetadata(log.metadata_json);
+                                                return (
+                                                    <TableRow key={log.id}>
+                                                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                                                            {formatDateTimeId(log.created_at)}
+                                                        </TableCell>
+                                                        <TableCell className="text-xs">
+                                                            <p className="font-semibold text-foreground">
+                                                                {log.actor?.name ?? 'Sistem'}
+                                                            </p>
+                                                            <p className="text-muted-foreground">
+                                                                {log.actor?.email ?? '-'}
+                                                            </p>
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            <div className="flex flex-col items-start gap-1">
+                                                                <Badge variant={meta?.variant ?? 'secondary'}>
+                                                                    {meta?.label ?? log.action}
+                                                                </Badge>
+                                                                <span className="font-mono text-[11px] text-muted-foreground">
+                                                                    {log.action}
+                                                                </span>
+                                                            </div>
+                                                        </TableCell>
+                                                        <TableCell className="whitespace-nowrap text-xs">
+                                                            <span className="font-semibold text-foreground">
+                                                                {AUDIT_TARGET_LABELS[log.target_type] ??
+                                                                    log.target_type}
+                                                            </span>{' '}
+                                                            <span className="font-mono text-muted-foreground">
+                                                                #{log.target_id}
+                                                            </span>
+                                                        </TableCell>
+                                                        <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                                                            {log.ip_address ?? '-'}
+                                                        </TableCell>
+                                                        <TableCell className="max-w-xs text-xs">
+                                                            {entries.length === 0 ? (
+                                                                <span className="text-muted-foreground">-</span>
+                                                            ) : (
+                                                                <div className="flex flex-wrap gap-1.5">
+                                                                    {entries.map((entry) => (
+                                                                        <span
+                                                                            key={entry.key}
+                                                                            className="rounded-md border border-border bg-muted/50 px-1.5 py-0.5 text-[11px] text-foreground"
+                                                                        >
+                                                                            <span className="font-semibold text-muted-foreground">
+                                                                                {entry.key}:
+                                                                            </span>{' '}
+                                                                            {entry.value}
+                                                                        </span>
+                                                                    ))}
+                                                                </div>
+                                                            )}
                                                         </TableCell>
                                                     </TableRow>
                                                 );

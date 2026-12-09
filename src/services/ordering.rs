@@ -2,7 +2,10 @@ use laravel::db::sqlx;
 use laravel::errors::Status;
 use laravel::time::{Dates, Timestamp, ToSpan};
 
-use crate::domain::unesa::{AudienceType, EventStatus, OrganizerStatus, is_unesa_eligible, is_valid_nim};
+use crate::config::services::UnesaConfig;
+use crate::domain::unesa::{
+    AudienceType, EventStatus, OrganizerStatus, is_unesa_eligible_with_verification, is_valid_nim,
+};
 use crate::models::{Order, OrderAttendee};
 use crate::services::payment::{PaymentProvider, SimulatedQrisProvider};
 use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
@@ -276,13 +279,15 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
             release_expired_in_tx(conn, &now_str, Some(ticket_tier_id)).await?;
             release_user_expired_in_tx(conn, &now_str, user_id).await?;
 
-            let user_row: Option<(String, Option<String>, Option<String>)> =
-                sqlx::query_as("SELECT email, nim, faculty FROM users WHERE id = ?")
+            let require_verified = laravel::config().section::<UnesaConfig>().require_verified_email;
+            type UserEligibilityRow = (String, Option<String>, Option<String>, Option<String>);
+            let user_row: Option<UserEligibilityRow> =
+                sqlx::query_as("SELECT email, email_verified_at, nim, faculty FROM users WHERE id = ?")
                     .bind(user_id)
                     .fetch_optional(&mut *conn)
                     .await
                     .map_err(laravel::Error::from)?;
-            let Some((user_email, user_nim, user_faculty)) = user_row else {
+            let Some((user_email, user_verified_at, user_nim, user_faculty)) = user_row else {
                 return Err(OrderError::NotFound("Pengguna tidak ditemukan.".into()));
             };
 
@@ -312,7 +317,13 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
                 ));
             }
             if audience_raw == AudienceType::UnesaOnly.as_str()
-                && !is_unesa_eligible(&user_email, user_nim.as_deref(), user_faculty.as_deref())
+                && !is_unesa_eligible_with_verification(
+                    &user_email,
+                    user_verified_at.is_some(),
+                    user_nim.as_deref(),
+                    user_faculty.as_deref(),
+                    require_verified,
+                )
             {
                 return Err(OrderError::UnesaEligibilityRequired);
             }

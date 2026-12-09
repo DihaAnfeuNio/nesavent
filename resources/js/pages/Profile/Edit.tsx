@@ -1,9 +1,9 @@
-import { useForm } from '@inertiajs/react';
-import { CheckCircle2, GraduationCap, Save, ShieldAlert } from 'lucide-react';
-import type { FormEvent } from 'react';
+import { Link, router, useForm } from '@inertiajs/react';
+import { CheckCircle2, GraduationCap, MailCheck, Save, Send, ShieldAlert } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -20,6 +20,8 @@ export default function Edit({
     is_unesa_eligible: boolean;
     options: UnesaReferenceOptions;
 }) {
+    const [resending, setResending] = useState(false);
+
     const form = useForm({
         name: user.name,
         nim: user.nim ?? '',
@@ -27,6 +29,18 @@ export default function Edit({
         study_program: user.study_program ?? '',
         campus: user.campus ?? '',
     });
+
+    const handleResendVerification = () => {
+        router.post(
+            '/email/verification-notification',
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setResending(true),
+                onFinish: () => setResending(false),
+            },
+        );
+    };
 
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
@@ -75,12 +89,56 @@ export default function Edit({
                         <div className="flex flex-col gap-1">
                             <AlertTitle>Identitas UNESA Belum Terverifikasi</AlertTitle>
                             <AlertDescription>
-                                Untuk mendaftar event <strong>Khusus Civitas UNESA</strong>, isi NIM (10–12 digit) dan
-                                pilih Fakultas UNESA Anda di bawah ini.
+                                Untuk mendaftar event <strong>Khusus Civitas UNESA</strong>, isi NIM (10 sampai 12
+                                digit) dan pilih Fakultas UNESA Anda di bawah ini, atau verifikasi email{' '}
+                                <span className="font-mono">@mhs.unesa.ac.id</span> /{' '}
+                                <span className="font-mono">@unesa.ac.id</span> Anda.
                             </AlertDescription>
                         </div>
                     </Alert>
                 )}
+
+                <Card>
+                    <CardHeader>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <CardTitle>Status Verifikasi Email</CardTitle>
+                                <CardDescription>
+                                    Alamat email: <span className="font-mono">{user.email}</span>
+                                </CardDescription>
+                            </div>
+                            {user.email_verified_at ? (
+                                <Badge variant="success">
+                                    <MailCheck className="size-3.5" />
+                                    Email Terverifikasi
+                                </Badge>
+                            ) : (
+                                <Badge variant="warning">Belum Terverifikasi</Badge>
+                            )}
+                        </div>
+                    </CardHeader>
+                    {!user.email_verified_at && (
+                        <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-0">
+                            <p className="text-sm text-muted-foreground">
+                                Verifikasi kepemilikan email Anda untuk keamanan akun dan akses event civitas UNESA.
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={resending}
+                                    onClick={handleResendVerification}
+                                >
+                                    <Send data-icon="inline-start" />
+                                    {resending ? 'Mengirim...' : 'Kirim Tautan Verifikasi'}
+                                </Button>
+                                <Link href="/email/verify" className={buttonVariants({ variant: 'secondary' })}>
+                                    Petunjuk Verifikasi
+                                </Link>
+                            </div>
+                        </CardContent>
+                    )}
+                </Card>
 
                 <Card>
                     <CardHeader>
@@ -110,7 +168,7 @@ export default function Edit({
                                             inputMode="numeric"
                                             value={form.data.nim}
                                             onChange={(e) => form.setData('nim', e.target.value)}
-                                            placeholder="10–12 digit angka"
+                                            placeholder="10 sampai 12 digit angka"
                                             aria-invalid={Boolean(form.errors.nim)}
                                         />
                                         <FieldDescription>Contoh: 23051204001</FieldDescription>

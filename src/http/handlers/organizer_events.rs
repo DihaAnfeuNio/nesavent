@@ -4,6 +4,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::storage;
 use laravel::time::Timestamp;
+use laravel::validation::ValidRequest;
 use serde::Serialize;
 
 use crate::domain::unesa::{
@@ -11,6 +12,7 @@ use crate::domain::unesa::{
 };
 use crate::models::{Event, Organizer, TicketTier, User};
 use crate::policies::{can_create_organizer_event, can_mutate_organizer_event, can_view_organizer_event};
+use crate::services::audit;
 use crate::services::event_lifecycle::{
     LifecycleError, UpdateTierParams, UploadError, delete_event, delete_ticket_tier, is_safe_poster_filename,
     poster_content_type, transition_event_status, update_ticket_tier, validate_and_store_poster,
@@ -390,13 +392,35 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, event: Event) -> 
 pub async fn update_status(
     Authenticated(user): Authenticated<User>,
     event: Event,
-    Valid(form): Valid<EventStatusInput>,
+    input: ValidRequest<EventStatusInput>,
 ) -> laravel::Result<Redirect> {
     let organizer = require_owned_organizer(&user).await?;
     laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
 
+    let (form, request) = input.into_parts();
+    let previous_status = event.status;
+
     if let Err(err) = transition_event_status(event.id, form.status).await {
         handle_lifecycle_err(err)?;
+    }
+
+    if form.status == EventStatus::Cancelled {
+        let ip = request.ip().to_string();
+        audit::record(
+            Some(user.id),
+            "event.cancel",
+            "event",
+            event.id,
+            serde_json::json!({
+                "event_title": event.title,
+                "event_slug": event.slug,
+                "organizer_id": organizer.id,
+                "previous_status": previous_status.as_str(),
+                "new_status": "cancelled",
+            }),
+            Some(&ip),
+        )
+        .await?;
     }
 
     let message = match form.status {
@@ -448,12 +472,15 @@ pub async fn update_tier(
     Authenticated(user): Authenticated<User>,
     event: Event,
     ticket_tier: TicketTier,
-    Valid(form): Valid<TicketTierUpsertInput>,
+    input: ValidRequest<TicketTierUpsertInput>,
 ) -> laravel::Result<Redirect> {
     let organizer = require_owned_organizer(&user).await?;
     laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
 
-    if let Err(err) = update_ticket_tier(
+    let (form, request) = input.into_parts();
+    let previous_quota = ticket_tier.quota;
+
+    let updated_tier = match update_ticket_tier(
         &event,
         ticket_tier.id,
         UpdateTierParams {
@@ -470,7 +497,30 @@ pub async fn update_tier(
     )
     .await
     {
-        handle_lifecycle_err(err)?;
+        Ok(tier) => tier,
+        Err(err) => {
+            handle_lifecycle_err(err)?;
+            unreachable!()
+        }
+    };
+
+    if event.status == EventStatus::Published && previous_quota != updated_tier.quota {
+        let ip = request.ip().to_string();
+        audit::record(
+            Some(user.id),
+            "tier.quota_update",
+            "ticket_tier",
+            ticket_tier.id,
+            serde_json::json!({
+                "event_id": event.id,
+                "event_title": event.title,
+                "tier_name": updated_tier.name,
+                "previous_quota": previous_quota,
+                "new_quota": updated_tier.quota,
+            }),
+            Some(&ip),
+        )
+        .await?;
     }
 
     inertia::flash("toast", "Tier tiket berhasil diperbarui.")?;

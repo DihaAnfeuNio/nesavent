@@ -1,5 +1,6 @@
 use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
+use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::domain::unesa::{CampusLocation, Faculty, OrganizerStatus, UserRole};
@@ -10,6 +11,7 @@ pub struct AuthUserProp {
     pub id: i64,
     pub name: String,
     pub email: String,
+    pub email_verified_at: Option<Timestamp>,
     pub role: UserRole,
     pub nim: Option<String>,
     pub faculty: Option<Faculty>,
@@ -24,6 +26,7 @@ impl From<&User> for AuthUserProp {
             id: user.id,
             name: user.name.clone(),
             email: user.email.clone(),
+            email_verified_at: user.email_verified_at,
             role: user.role,
             nim: user.nim.clone(),
             faculty: user.faculty,

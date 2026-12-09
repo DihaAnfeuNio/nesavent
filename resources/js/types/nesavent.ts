@@ -50,6 +50,7 @@ export interface AuthUser {
     id: number;
     name: string;
     email: string;
+    email_verified_at: string | null;
     role: UserRole;
     nim: string | null;
     faculty: Faculty | null;
@@ -319,4 +320,20 @@ export interface CheckInScanResponse {
         checked_in_at: string;
     } | null;
     stats: CheckInStats;
+}
+
+export interface AuditLogItem {
+    id: number;
+    actor_user_id: number | null;
+    action: string;
+    target_type: string;
+    target_id: number;
+    metadata_json: string;
+    ip_address: string | null;
+    created_at: string;
+    actor?: {
+        id: number;
+        name: string;
+        email: string;
+    } | null;
 }

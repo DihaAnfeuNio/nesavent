@@ -3,7 +3,7 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, auth, checkin, checkout, events, my_tickets, organizer_application, organizer_events, profile,
+    admin, auth, checkin, checkout, events, my_tickets, organizer_application, organizer_events, profile, verification,
 };
 use crate::http::middleware::{
     require_admin, require_approved_organizer, require_organizer_event_mutator, require_organizer_event_viewer,
@@ -28,6 +28,14 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(Authenticate).group(|route| {
         route.post("/logout", auth::logout);
+
+        route.get("/email/verify", verification::notice);
+        route
+            .post("/email/verification-notification", verification::resend)
+            .middleware(Throttle::per_minute(6).bucket("verification-resend"));
+        route
+            .get("/email/verify/{id}/{hash}", verification::verify)
+            .middleware(Throttle::per_minute(6).bucket("verification-verify"));
 
         route.get("/tickets", my_tickets::index);
         route

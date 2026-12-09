@@ -21,6 +21,7 @@ async fn profile_organizer_admin_shared_inertia_auth_props_include_user_and_orga
             u.equals("id", student.id)
                 .equals("name", &student.name)
                 .equals("email", &student.email)
+                .has("email_verified_at")
                 .equals("role", "user")
                 .equals("nim", student.nim.as_deref())
                 .equals("faculty", "FT")

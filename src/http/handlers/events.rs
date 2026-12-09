@@ -5,7 +5,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::domain::unesa::{
-    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrgType, OrganizerStatus, is_unesa_eligible,
+    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrgType, OrganizerStatus,
     unesa_reference_options,
 };
 use crate::models::{Event, Organizer, TicketTier, User};
@@ -276,9 +276,7 @@ pub async fn show(mut event: Event, request: Request) -> laravel::Result<Page> {
 
     let tiers = sorted_active_tiers(&event);
     let organizer = PublicOrganizerSummary::from(org);
-    let user_unesa_eligible = user
-        .as_ref()
-        .is_some_and(|u| is_unesa_eligible(&u.email, u.nim.as_deref(), u.faculty.as_ref().map(|f| f.as_str())));
+    let user_unesa_eligible = user.as_ref().is_some_and(User::is_unesa_eligible);
 
     let detail = PublicEventDetail {
         id: event.id,

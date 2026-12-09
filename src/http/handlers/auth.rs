@@ -1,4 +1,4 @@
-use laravel::auth::Auth;
+use laravel::auth::{Auth, EmailVerification};
 use laravel::hash::Password;
 use laravel::inertia::{self, Inertia, Page, props};
 use laravel::model::create;
@@ -86,7 +86,11 @@ pub async fn show_register() -> Page {
 }
 
 /// Registers a regular user account with optional UNESA student profile fields and logs them in.
-pub async fn register(auth: Auth<User>, Valid(form): Valid<RegisterInput>) -> laravel::Result<Redirect> {
+pub async fn register(
+    auth: Auth<User>,
+    verification: EmailVerification<User>,
+    Valid(form): Valid<RegisterInput>,
+) -> laravel::Result<Redirect> {
     ensure_valid_optional_nim(form.nim.as_deref())?;
 
     let user = create!(User {
@@ -102,6 +106,15 @@ pub async fn register(auth: Auth<User>, Valid(form): Valid<RegisterInput>) -> la
     .await?;
 
     auth.login(&user).await?;
+
+    if let Err(err) = verification.send_link(&user).await {
+        tracing::warn!(
+            user_id = user.id,
+            error = %err,
+            "Gagal mengirim email verifikasi awal setelah registrasi"
+        );
+    }
+
     inertia::flash("toast", "Pendaftaran berhasil. Selamat datang di Nesavent!")?;
 
     Ok(Redirect::to("/"))

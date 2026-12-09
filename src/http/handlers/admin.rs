@@ -1,11 +1,13 @@
 use laravel::inertia::{self, Page, props};
 use laravel::model::update;
 use laravel::prelude::*;
+use laravel::validation::ValidRequest;
 use serde::Serialize;
 
 use crate::domain::unesa::{EventStatus, OrderStatus, OrganizerStatus};
-use crate::models::{Event, Order, Organizer, User};
+use crate::models::{AuditLog, Event, Order, Organizer, User};
 use crate::policies::AdminPolicy;
+use crate::services::audit;
 
 #[laravel::input]
 #[validate(authorize(AdminPolicy::access))]
@@ -80,18 +82,31 @@ pub async fn dashboard(Authenticated(admin): Authenticated<User>) -> laravel::Re
         total_revenue_idr,
     };
 
+    let audit_logs = AuditLog::query()
+        .with(AuditLog::actor)
+        .order_by(AuditLog::created_at.desc())
+        .order_by(AuditLog::id.desc())
+        .limit(100)
+        .get()
+        .await?;
+
     Ok(inertia::render(
         "Admin/Dashboard",
         props! {
             organizers,
             events,
             stats,
+            audit_logs,
         },
     ))
 }
 
 /// Approves a pending organizer application and records reviewer metadata.
-pub async fn approve(Authenticated(admin): Authenticated<User>, mut organizer: Organizer) -> laravel::Result<Redirect> {
+pub async fn approve(
+    Authenticated(admin): Authenticated<User>,
+    mut organizer: Organizer,
+    request: Request,
+) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
     if organizer.status != OrganizerStatus::Pending {
@@ -100,12 +115,30 @@ pub async fn approve(Authenticated(admin): Authenticated<User>, mut organizer: O
         );
     }
 
+    let organizer_id = organizer.id;
+    let organizer_name = organizer.name.clone();
+
     update!(organizer {
         status: OrganizerStatus::Approved,
         rejection_reason: None::<String>,
         reviewed_by: Some(admin.id),
         reviewed_at: Some(laravel::now().timestamp()),
     })
+    .await?;
+
+    let ip = request.ip().to_string();
+    audit::record(
+        Some(admin.id),
+        "organizer.approve",
+        "organizer",
+        organizer_id,
+        serde_json::json!({
+            "organizer_name": organizer_name,
+            "previous_status": "pending",
+            "new_status": "approved",
+        }),
+        Some(&ip),
+    )
     .await?;
 
     inertia::flash("toast", "Pengajuan organizer berhasil disetujui.")?;
@@ -117,7 +150,7 @@ pub async fn approve(Authenticated(admin): Authenticated<User>, mut organizer: O
 pub async fn reject(
     Authenticated(admin): Authenticated<User>,
     mut organizer: Organizer,
-    Valid(form): Valid<RejectOrganizerInput>,
+    input: ValidRequest<RejectOrganizerInput>,
 ) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
@@ -127,12 +160,33 @@ pub async fn reject(
         );
     }
 
+    let (form, request) = input.into_parts();
+    let reason = form.rejection_reason;
+    let organizer_id = organizer.id;
+    let organizer_name = organizer.name.clone();
+
     update!(organizer {
         status: OrganizerStatus::Rejected,
-        rejection_reason: Some(form.rejection_reason),
+        rejection_reason: Some(reason.clone()),
         reviewed_by: Some(admin.id),
         reviewed_at: Some(laravel::now().timestamp()),
     })
+    .await?;
+
+    let ip = request.ip().to_string();
+    audit::record(
+        Some(admin.id),
+        "organizer.reject",
+        "organizer",
+        organizer_id,
+        serde_json::json!({
+            "organizer_name": organizer_name,
+            "previous_status": "pending",
+            "new_status": "rejected",
+            "reason": reason,
+        }),
+        Some(&ip),
+    )
     .await?;
 
     inertia::flash("toast", "Pengajuan organizer telah ditolak dengan catatan revisi.")?;
@@ -141,18 +195,40 @@ pub async fn reject(
 }
 
 /// Suspends an approved organizer account.
-pub async fn suspend(Authenticated(admin): Authenticated<User>, mut organizer: Organizer) -> laravel::Result<Redirect> {
+pub async fn suspend(
+    Authenticated(admin): Authenticated<User>,
+    mut organizer: Organizer,
+    request: Request,
+) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
     if organizer.status != OrganizerStatus::Approved {
         laravel::validation::invalid!(status => "Hanya organizer aktif yang dapat ditangguhkan.");
     }
 
+    let organizer_id = organizer.id;
+    let organizer_name = organizer.name.clone();
+
     update!(organizer {
         status: OrganizerStatus::Suspended,
         reviewed_by: Some(admin.id),
         reviewed_at: Some(laravel::now().timestamp()),
     })
+    .await?;
+
+    let ip = request.ip().to_string();
+    audit::record(
+        Some(admin.id),
+        "organizer.suspend",
+        "organizer",
+        organizer_id,
+        serde_json::json!({
+            "organizer_name": organizer_name,
+            "previous_status": "approved",
+            "new_status": "suspended",
+        }),
+        Some(&ip),
+    )
     .await?;
 
     inertia::flash("toast", "Akun organizer berhasil ditangguhkan.")?;
@@ -164,6 +240,7 @@ pub async fn suspend(Authenticated(admin): Authenticated<User>, mut organizer: O
 pub async fn unsuspend(
     Authenticated(admin): Authenticated<User>,
     mut organizer: Organizer,
+    request: Request,
 ) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
@@ -173,11 +250,29 @@ pub async fn unsuspend(
         );
     }
 
+    let organizer_id = organizer.id;
+    let organizer_name = organizer.name.clone();
+
     update!(organizer {
         status: OrganizerStatus::Approved,
         reviewed_by: Some(admin.id),
         reviewed_at: Some(laravel::now().timestamp()),
     })
+    .await?;
+
+    let ip = request.ip().to_string();
+    audit::record(
+        Some(admin.id),
+        "organizer.unsuspend",
+        "organizer",
+        organizer_id,
+        serde_json::json!({
+            "organizer_name": organizer_name,
+            "previous_status": "suspended",
+            "new_status": "approved",
+        }),
+        Some(&ip),
+    )
     .await?;
 
     inertia::flash("toast", "Akun organizer berhasil diaktifkan kembali.")?;

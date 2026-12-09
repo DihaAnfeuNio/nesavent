@@ -1,13 +1,15 @@
-use laravel::auth::{Authenticatable, RememberToken};
+use laravel::auth::{Authenticatable, MustVerifyEmail, RememberToken};
 use laravel::hash::PasswordHash;
+use laravel::mail::Address;
 use laravel::model::{Faker, HasMany, HasOne, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::domain::unesa::{CampusLocation, Faculty, UserRole, is_unesa_eligible};
+use crate::config::services::UnesaConfig;
+use crate::domain::unesa::{CampusLocation, Faculty, UserRole, is_unesa_eligible_with_verification};
 use crate::models::{Order, Organizer, Ticket};
 
 #[model]
-#[derive(Authenticatable)]
+#[derive(Authenticatable, MustVerifyEmail)]
 pub struct User {
     pub id: i64,
     pub name: String,
@@ -40,13 +42,22 @@ impl User {
         self.role == UserRole::Admin
     }
 
-    /// Returns true if the user qualifies as UNESA civitas via email or student profile.
+    /// Returns true if the user qualifies as UNESA civitas via verified email or student profile.
     pub fn is_unesa_eligible(&self) -> bool {
-        is_unesa_eligible(
+        let require_verified = laravel::config().section::<UnesaConfig>().require_verified_email;
+        is_unesa_eligible_with_verification(
             &self.email,
+            self.email_verified_at.is_some(),
             self.nim.as_deref(),
             self.faculty.map(|faculty| faculty.as_str()),
+            require_verified,
         )
+    }
+}
+
+impl From<&User> for Address {
+    fn from(user: &User) -> Self {
+        Address::new(&user.email).with_name(&user.name)
     }
 }
 
