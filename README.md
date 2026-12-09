@@ -2,16 +2,20 @@
 
 Nesavent adalah aplikasi web full-stack penjualan dan pengelolaan tiket event untuk ekosistem kampus **Universitas Negeri Surabaya (UNESA)**, dibangun menggunakan **Laravel for Rust** (`laravel/rust-framework`), **SQLite (WAL)**, dan **Inertia.js v3 + React + TypeScript + Tailwind CSS v4**.
 
+> **Catatan:** Nesavent adalah proyek independen berbasis komunitas dan **tidak berafiliasi secara resmi** dengan Universitas Negeri Surabaya (UNESA).
+
 Aplikasi ini menyatukan eksplorasi agenda lintas kampus UNESA, pengelolaan multi-organizer (UKM, BEM, HIMA, Fakultas/Prodi, Komunitas), pemesanan tiket multi-tier anti-oversell, simulasi pembayaran QRIS, e-tiket QR Code bertanda tangan HMAC-SHA256, serta konsol check-in panitia di lokasi acara.
 
 ## Fitur Utama
 
 ### Katalog Event & Identitas Kampus UNESA
 - **5 Lokasi Kampus:** Kampus 1 Ketintang (Surabaya), Kampus 2 Lidah Wetan (Surabaya), Kampus 3 Moestopo (Surabaya), Kampus 5 Magetan (PSDKU), dan Online / Hybrid.
-- **12 Fakultas Resmi + Lintas Fakultas:**
+- **13 Fakultas / Unit Akademik + Lintas Fakultas:**
   - Kampus 1 Ketintang: `FT`, `FEB`, `FMIPA`, `FISIPOL`, `FH`, `FV`
   - Kampus 2 Lidah Wetan: `FIP`, `FBS`, `FIKK`, `FPsi`, `FK`
   - Kampus 3 Moestopo: `FKP` (Fakultas Ketahanan Pangan)
+  - Kampus 5 Magetan: `PSDKU` (Program Studi di Luar Kampus Utama)
+  - Kampus 5 Magetan: `PSDKU` (Program Studi di Luar Kampus Utama)
   - Umum: `LINTAS_FAKULTAS`
 - **6 Kategori Event:** Seminar & Workshop, Konser & Hiburan, Kompetisi & Lomba, Olahraga & E-Sport, Seni & Budaya, serta Organisasi & Pelatihan.
 - **Aturan Akses Event:** Event `Terbuka untuk Umum` maupun `Khusus Civitas UNESA` (terverifikasi melalui email `@mhs.unesa.ac.id` / `@unesa.ac.id`, atau NIM 10-12 digit + Fakultas UNESA di profil).

@@ -13,6 +13,7 @@ export type Faculty =
     | 'FPsi'
     | 'FK'
     | 'FKP'
+    | 'PSDKU'
     | 'LINTAS_FAKULTAS';
 
 export type EventCategory =

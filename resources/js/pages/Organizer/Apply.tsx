@@ -127,7 +127,7 @@ export default function Apply({
                                 {isRejected ? 'Perbarui & Ajukan Ulang Organisasi' : 'Formulir Penyelenggara Kampus'}
                             </CardTitle>
                             <CardDescription>
-                                Diperuntukkan bagi UKM, BEM, HIMA, Fakultas/Prodi, atau komunitas mahasiswa resmi di
+                                Diperuntukkan bagi UKM, BEM, HIMA, Fakultas/Prodi, atau komunitas mahasiswa aktif di
                                 UNESA.
                             </CardDescription>
                         </CardHeader>
@@ -200,7 +200,7 @@ export default function Apply({
 
                                     <Field invalid={Boolean(form.errors.contact_info)}>
                                         <FieldLabel htmlFor="org-contact">
-                                            Kontak Resmi (WhatsApp / Email / IG)
+                                            Kontak Penyelenggara (WhatsApp / Email / IG)
                                         </FieldLabel>
                                         <Input
                                             id="org-contact"

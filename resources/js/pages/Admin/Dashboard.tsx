@@ -298,7 +298,7 @@ export default function Dashboard({
                             required
                             value={rejectForm.data.rejection_reason}
                             onChange={(e) => rejectForm.setData('rejection_reason', e.target.value)}
-                            placeholder="Contoh: Mohon cantumkan kontak penanggung jawab resmi organisasi UNESA."
+                            placeholder="Contoh: Mohon cantumkan kontak penanggung jawab organisasi atau panitia."
                         />
                         <FieldError message={rejectForm.errors.rejection_reason} />
                     </Field>

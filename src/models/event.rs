@@ -51,7 +51,7 @@ impl EventFactory {
             organizer: Organizer::factory().approved(),
             title,
             slug,
-            summary: "Agenda resmi mahasiswa dan civitas akademika Universitas Negeri Surabaya.",
+            summary: "Agenda kegiatan mahasiswa dan civitas akademika Universitas Negeri Surabaya.",
             description: "Deskripsi lengkap acara kampus UNESA lengkap dengan informasi pembicara dan jadwal.",
             category: EventCategory::SeminarWorkshop,
             campus_location: CampusLocation::Ketintang,

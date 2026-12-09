@@ -18,6 +18,14 @@ export const CAMPUS_LABELS: Record<CampusLocation, string> = {
     online: 'Online / Hybrid',
 };
 
+export const CAMPUS_SHORT_LABELS: Record<CampusLocation, string> = {
+    ketintang: 'Ketintang',
+    lidah_wetan: 'Lidah Wetan',
+    moestopo: 'Moestopo',
+    magetan: 'Magetan',
+    online: 'Online / Hybrid',
+};
+
 export const FACULTY_LABELS: Record<Faculty, string> = {
     FT: 'FT: Teknik',
     FEB: 'FEB: Ekonomika & Bisnis',
@@ -31,6 +39,7 @@ export const FACULTY_LABELS: Record<Faculty, string> = {
     FPsi: 'FPsi: Psikologi',
     FK: 'FK: Kedokteran',
     FKP: 'FKP: Ketahanan Pangan',
+    PSDKU: 'PSDKU: Kampus 5 Magetan',
     LINTAS_FAKULTAS: 'Lintas Fakultas',
 };
 
@@ -105,6 +114,32 @@ export function formatDateTimeId(isoOrTs: string | null | undefined): string {
     }).format(d);
 }
 
+export function formatCompactDateTimeId(isoOrTs: string | null | undefined): string {
+    if (!isoOrTs) return '-';
+    const d = new Date(isoOrTs);
+    if (Number.isNaN(d.getTime())) return isoOrTs;
+    const datePart = new Intl.DateTimeFormat('id-ID', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+    }).format(d);
+    const timePart = new Intl.DateTimeFormat('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+    }).format(d);
+    return `${datePart} · ${timePart} WIB`;
+}
+
+export function getEventDateParts(isoOrTs: string): { day: string; month: string; weekday: string } | null {
+    const d = new Date(isoOrTs);
+    if (Number.isNaN(d.getTime())) return null;
+    const day = new Intl.DateTimeFormat('id-ID', { day: 'numeric' }).format(d);
+    const month = new Intl.DateTimeFormat('id-ID', { month: 'short' }).format(d).replace(/\.$/, '').toUpperCase();
+    const weekday = new Intl.DateTimeFormat('id-ID', { weekday: 'short' }).format(d).replace(/\.$/, '').toUpperCase();
+    return { day, month, weekday };
+}
+
 export function formatDateRangeId(start: string, end: string): string {
     const s = new Date(start);
     const e = new Date(end);
@@ -116,9 +151,9 @@ export function formatDateRangeId(start: string, end: string): string {
         year: 'numeric',
     }).format(s);
     const startTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' }).format(s);
-    if (Number.isNaN(e.getTime())) return `${dateStr} • ${startTime}`;
+    if (Number.isNaN(e.getTime())) return `${dateStr} · ${startTime}`;
     const endTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' }).format(e);
-    return `${dateStr} • ${startTime}–${endTime} WIB`;
+    return `${dateStr} · ${startTime}-${endTime} WIB`;
 }
 
 export function posterUrl(posterPath: string | null | undefined): string | null {

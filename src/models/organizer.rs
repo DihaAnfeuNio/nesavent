@@ -48,7 +48,7 @@ impl OrganizerFactory {
             org_type: OrgType::Ukm,
             faculty: Some(Faculty::LINTAS_FAKULTAS),
             campus_location: CampusLocation::Ketintang,
-            description: "Organisasi kemahasiswaan resmi Universitas Negeri Surabaya.",
+            description: "Organisasi kemahasiswaan di lingkungan Universitas Negeri Surabaya.",
             contact_info: format!("@unesa_org_{code} / 081234567890"),
             status: OrganizerStatus::Pending,
         })

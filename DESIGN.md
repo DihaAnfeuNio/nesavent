@@ -7,7 +7,7 @@ Dokumen ini mendefinisikan identitas visual, karakter, palet warna, tipografi, m
 ## 1. Identitas & Audiens
 
 - **Nama Produk:** Nesavent
-- **Domain:** Platform tiket dan agenda kegiatan resmi Universitas Negeri Surabaya (UNESA) di seluruh lokasi kampus: Kampus 1 Ketintang (Surabaya), Kampus 2 Lidah Wetan (Surabaya), Kampus 3 Moestopo (Surabaya), Kampus 5 Magetan (PSDKU), serta acara Online / Hybrid.
+- **Domain:** Platform independen tiket dan agenda kegiatan mahasiswa di lingkungan Universitas Negeri Surabaya (UNESA), bukan proyek resmi UNESA, di seluruh lokasi kampus: Kampus 1 Ketintang (Surabaya), Kampus 2 Lidah Wetan (Surabaya), Kampus 3 Moestopo (Surabaya), Kampus 5 Magetan (PSDKU), serta acara Online / Hybrid.
 - **Pengguna Utama:**
   - Mahasiswa dan civitas akademika UNESA yang mencari seminar, festival, kompetisi, olahraga, seni budaya, dan pelatihan organisasi, lalu memesan e-tiket secara cepat di ponsel.
   - Panitia dan pengurus UKM, BEM, HIMA, Fakultas/Prodi, serta komunitas kampus yang mengelola kuota multi-tier dan memindai QR check-in di gerbang masuk.
@@ -32,7 +32,7 @@ Palet dibatasi pada 2 warna inti, 1 warna aksen terukur, warna netral permukaan,
 
 ### Warna Inti & Permukaan
 - **Inti 1 (UNESA Academic Navy):**
-  - `--unesa-navy`: `#0F2A5F` (header navigasi utama, poster tipografis, tombol utama, teks penekanan akademik)
+  - `--unesa-navy`: `#0F2A5F` (aksen garis atas header, footer institusional, poster tipografis, tombol utama, teks penekanan akademik)
   - `--unesa-navy-deep`: `#091B40` (tepi gelap header, dasar poster gradien terarah, menu seluler)
 - **Inti 2 (Permukaan Terang Bersih):**
   - `--background`: `#F8FAFC` (kanvas halaman utama)
@@ -83,7 +83,7 @@ Palet dibatasi pada 2 warna inti, 1 warna aksen terukur, warna netral permukaan,
 
 ## 9. Komposisi & Fokus Tiap Layar
 
-- **Katalog Publik (`/`, `/events`):** Blok sambutan navy terfokus dengan formulir pencarian langsung, diikuti bilah 5 filter UNESA (Kampus 1-5/Online, 13 pilihan Fakultas, Kategori, Target Peserta, Gratis/Berbayar), lalu grid kartu event 1/2/3 kolom dengan *empty state* yang menawarkan tombol atur ulang filter.
+- **Katalog Publik (`/`, `/events`):** Header editorial ringkas langsung di atas kanvas dengan formulir pencarian sebaris, strip cepat pilihan kampus UNESA plus panel filter lanjutan lipat (Kategori, Fakultas, Target Peserta, Harga Tiket), sorotan 1 agenda terdekat saat tanpa filter, dan grid kartu editorial tanpa bingkai berat 1/2/3 kolom beserta *empty state* yang membedakan hasil filter kosong vs belum ada acara tayang.
 - **Detail Event & Checkout (`/events/{slug}`):** Komposisi asimetris 7:5 di desktop (poster, metadata kampus/fakultas/lokasi/penyelenggara, deskripsi acara di kiri; pemilih tier multi-harga, pengisian nama/NIM per peserta, dan ringkasan pembayaran sticky di kanan).
 - **Pembayaran QRIS Simulasi (`/orders/{code}/pay`):** Penanda jelas *Mode Simulasi Pembayaran QRIS*, timer mundur `MM:SS`, kode QRIS berlatar putih bersih, rincian biaya transparan, dan tombol bayar/batal eksplisit.
 - **Dompet E-Tiket (`/tickets`):** Bagian pesanan tertunda di atas (jika ada) dan kartu e-tiket dengan QR Code yang dapat diperbesar lewat modal layar penuh di ponsel.

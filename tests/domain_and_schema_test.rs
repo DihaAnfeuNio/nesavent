@@ -30,6 +30,11 @@ fn domain_and_schema_nim_and_unesa_eligibility_validators_work() {
     assert!(is_unesa_eligible(
         "budi@gmail.com",
         Some("23051204001"),
+        Some("PSDKU")
+    ));
+    assert!(is_unesa_eligible(
+        "budi@gmail.com",
+        Some("23051204001"),
         Some("LINTAS_FAKULTAS")
     ));
     assert!(!is_unesa_eligible("budi@gmail.com", Some("23051204001"), None));
@@ -52,6 +57,7 @@ fn domain_and_schema_enums_and_reference_options_match_spec_strings() {
     assert_eq!(serde_json::to_value(Faculty::FT).unwrap(), "FT");
     assert_eq!(serde_json::to_value(Faculty::FEB).unwrap(), "FEB");
     assert_eq!(serde_json::to_value(Faculty::FPsi).unwrap(), "FPsi");
+    assert_eq!(serde_json::to_value(Faculty::PSDKU).unwrap(), "PSDKU");
     assert_eq!(
         serde_json::to_value(Faculty::LINTAS_FAKULTAS).unwrap(),
         "LINTAS_FAKULTAS"
@@ -76,12 +82,13 @@ fn domain_and_schema_enums_and_reference_options_match_spec_strings() {
 
     let options = unesa_reference_options();
     assert_eq!(options.campuses.len(), 5);
-    assert_eq!(options.faculties.len(), 13);
+    assert_eq!(options.faculties.len(), 14);
     assert_eq!(options.categories.len(), 6);
     assert_eq!(options.audiences.len(), 2);
     assert_eq!(options.org_types.len(), 5);
     assert!(options.campuses.iter().any(|o| o.value == "moestopo"));
     assert!(options.faculties.iter().any(|o| o.value == "FPsi"));
+    assert!(options.faculties.iter().any(|o| o.value == "PSDKU"));
     assert!(options.faculties.iter().any(|o| o.value == "LINTAS_FAKULTAS"));
 }
 
@@ -429,6 +436,11 @@ async fn domain_and_schema_dev_seeder_is_idempotent_and_seeds_unesa_ecosystem(
         events
             .iter()
             .any(|e| e.faculty == Faculty::FKP && e.campus_location == CampusLocation::Moestopo)
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e.faculty == Faculty::PSDKU && e.campus_location == CampusLocation::Magetan)
     );
     assert!(events.iter().any(|e| e.ticket_tiers.iter().any(|t| t.price_idr == 0)));
     assert!(events.iter().any(|e| e.ticket_tiers.iter().any(|t| t.price_idr > 0)));

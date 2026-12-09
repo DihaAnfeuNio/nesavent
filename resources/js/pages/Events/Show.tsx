@@ -126,7 +126,7 @@ export default function Show({
                                         <Building2 className="mt-0.5 size-4 shrink-0 text-primary" />
                                         <div>
                                             <p className="text-xs font-semibold text-muted-foreground uppercase">
-                                                Penyelenggara Resmi
+                                                Penyelenggara Terverifikasi
                                             </p>
                                             <div className="mt-0.5 flex flex-wrap items-center gap-2">
                                                 <span className="inline-flex items-center gap-1 text-sm font-bold text-foreground">

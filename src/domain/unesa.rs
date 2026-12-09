@@ -93,6 +93,7 @@ pub enum Faculty {
     FPsi,
     FK,
     FKP,
+    PSDKU,
     LINTAS_FAKULTAS,
 }
 
@@ -109,6 +110,7 @@ impl_domain_enum!(Faculty {
     FPsi => ("FPsi", "FPsi: Fakultas Psikologi"),
     FK => ("FK", "FK: Fakultas Kedokteran"),
     FKP => ("FKP", "FKP: Fakultas Ketahanan Pangan"),
+    PSDKU => ("PSDKU", "PSDKU: Kampus 5 Magetan"),
     LINTAS_FAKULTAS => ("LINTAS_FAKULTAS", "Lintas Fakultas / Universitas"),
 });
 
