@@ -1,0 +1,321 @@
+export type CampusLocation = 'ketintang' | 'lidah_wetan' | 'magetan' | 'online';
+
+export type Faculty =
+    | 'FT'
+    | 'FEB'
+    | 'FMIPA'
+    | 'FISIPOL'
+    | 'FH'
+    | 'FV'
+    | 'FIP'
+    | 'FBS'
+    | 'FIKK'
+    | 'FPsi'
+    | 'FK'
+    | 'FKP'
+    | 'LINTAS_FAKULTAS';
+
+export type EventCategory =
+    | 'seminar_workshop'
+    | 'konser_hiburan'
+    | 'kompetisi_lomba'
+    | 'olahraga_esport'
+    | 'seni_budaya'
+    | 'organisasi_pelatihan';
+
+export type AudienceType = 'public' | 'unesa_only';
+export type OrgType = 'ukm' | 'bem' | 'hima' | 'fakultas' | 'komunitas';
+export type UserRole = 'user' | 'admin';
+export type OrganizerStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+export type EventStatus = 'draft' | 'published' | 'closed' | 'cancelled';
+export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled';
+export type TicketStatus = 'valid' | 'cancelled';
+export type PaymentMethod = 'simulated_qris' | 'free';
+
+export interface SelectOption {
+    value: string;
+    label: string;
+}
+
+export interface UnesaReferenceOptions {
+    campuses: SelectOption[];
+    faculties: SelectOption[];
+    categories: SelectOption[];
+    audiences: SelectOption[];
+    org_types: SelectOption[];
+}
+
+export interface AuthUser {
+    id: number;
+    name: string;
+    email: string;
+    role: UserRole;
+    nim: string | null;
+    faculty: Faculty | null;
+    study_program: string | null;
+    campus: CampusLocation | null;
+    is_unesa_eligible: boolean;
+}
+
+export interface AuthOrganizer {
+    id: number;
+    name: string;
+    slug: string;
+    status: OrganizerStatus;
+    rejection_reason: string | null;
+}
+
+export interface SharedPageProps {
+    [key: string]: unknown;
+    name: string;
+    auth: {
+        user: AuthUser | null;
+        organizer: AuthOrganizer | null;
+    };
+    status: string | null;
+    toast?: string | null;
+    errors: Record<string, string>;
+}
+
+export interface PublicOrganizerSummary {
+    id: number;
+    name: string;
+    slug: string;
+    org_type: OrgType;
+    faculty: Faculty | null;
+    campus_location: CampusLocation;
+    status: OrganizerStatus;
+}
+
+export interface PublicTier {
+    id: number;
+    name: string;
+    description: string | null;
+    price_idr: number;
+    quota: number;
+    sold_count: number;
+    reserved_count: number;
+    available_quota: number;
+    max_per_order: number;
+    sales_start_at: string | null;
+    sales_end_at: string | null;
+    is_active: boolean;
+    sort_order: number;
+}
+
+export interface PublicEventCard {
+    id: number;
+    title: string;
+    slug: string;
+    summary: string;
+    poster_path: string | null;
+    category: EventCategory;
+    campus_location: CampusLocation;
+    faculty: Faculty;
+    venue_name: string;
+    audience_type: AudienceType;
+    start_at: string;
+    end_at: string;
+    status: EventStatus;
+    organizer: PublicOrganizerSummary;
+    min_price_idr: number | null;
+    has_free_tier: boolean;
+    available_quota: number;
+    tiers: PublicTier[];
+}
+
+export interface PublicEventDetail {
+    id: number;
+    organizer_id: number;
+    title: string;
+    slug: string;
+    summary: string;
+    description: string;
+    poster_path: string | null;
+    category: EventCategory;
+    campus_location: CampusLocation;
+    faculty: Faculty;
+    venue_name: string;
+    audience_type: AudienceType;
+    start_at: string;
+    end_at: string;
+    status: EventStatus;
+    created_at: string;
+    updated_at: string;
+    organizer: PublicOrganizerSummary;
+}
+
+export interface OrderAttendee {
+    name: string;
+    nim: string | null;
+}
+
+export interface OrderModel {
+    id: number;
+    order_code: string;
+    user_id: number;
+    event_id: number;
+    ticket_tier_id: number;
+    quantity: number;
+    unit_price_idr: number;
+    total_idr: number;
+    status: OrderStatus;
+    payment_method: PaymentMethod;
+    payment_reference: string | null;
+    expires_at: string;
+    paid_at: string | null;
+    attendees_json: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface TicketTierModel {
+    id: number;
+    event_id: number;
+    name: string;
+    description: string | null;
+    price_idr: number;
+    quota: number;
+    sold_count: number;
+    reserved_count: number;
+    max_per_order: number;
+    sales_start_at: string | null;
+    sales_end_at: string | null;
+    is_active: boolean;
+    sort_order: number;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface MyTicketItem {
+    id: number;
+    ticket_code: string;
+    attendee_name: string;
+    attendee_nim: string | null;
+    status: TicketStatus;
+    checked_in_at: string | null;
+    created_at: string;
+    qr_payload: string;
+    tier_name: string;
+    price_idr: number;
+    order_code: string;
+    event: {
+        id: number;
+        title: string;
+        slug: string;
+        venue_name: string;
+        campus_location: CampusLocation;
+        faculty: Faculty;
+        start_at: string;
+        end_at: string;
+        status: EventStatus;
+    };
+}
+
+export interface PendingOrderSummary {
+    id: number;
+    order_code: string;
+    quantity: number;
+    total_idr: number;
+    expires_at: string;
+    event_title: string;
+    event_slug: string;
+    tier_name: string;
+}
+
+export interface OrganizerFull {
+    id: number;
+    user_id: number;
+    name: string;
+    slug: string;
+    org_type: OrgType;
+    faculty: Faculty | null;
+    campus_location: CampusLocation;
+    description: string;
+    contact_info: string;
+    status: OrganizerStatus;
+    rejection_reason: string | null;
+    reviewed_by: number | null;
+    reviewed_at: string | null;
+    created_at: string;
+    updated_at: string;
+    user?: {
+        id: number;
+        name: string;
+        email: string;
+        nim: string | null;
+        faculty: Faculty | null;
+    };
+    reviewer?: {
+        id: number;
+        name: string;
+    } | null;
+}
+
+export interface OrganizerEventModel {
+    id: number;
+    organizer_id: number;
+    title: string;
+    slug: string;
+    summary: string;
+    description: string;
+    poster_path: string | null;
+    category: EventCategory;
+    campus_location: CampusLocation;
+    faculty: Faculty;
+    venue_name: string;
+    audience_type: AudienceType;
+    start_at: string;
+    end_at: string;
+    status: EventStatus;
+    created_at: string;
+    updated_at: string;
+    ticket_tiers?: TicketTierModel[];
+    orders?: OrderModel[];
+    tickets?: Array<{
+        id: number;
+        ticket_code: string;
+        attendee_name: string;
+        attendee_nim: string | null;
+        status: TicketStatus;
+        checked_in_at: string | null;
+    }>;
+    organizer?: OrganizerFull;
+}
+
+export interface CheckInStats {
+    total_valid: number;
+    checked_in: number;
+    remaining: number;
+}
+
+export interface CheckInAttendeeRow {
+    id: number;
+    ticket_code: string;
+    attendee_name: string;
+    attendee_nim: string | null;
+    tier_name: string;
+    status: TicketStatus;
+    checked_in_at: string | null;
+}
+
+export interface CheckInScanResponse {
+    outcome:
+        | 'checked_in'
+        | 'already_checked_in'
+        | 'ticket_cancelled'
+        | 'invalid_signature'
+        | 'wrong_event'
+        | 'not_found'
+        | 'event_unavailable';
+    message: string;
+    ticket: {
+        id: number;
+        ticket_code: string;
+        attendee_name: string;
+        attendee_nim: string | null;
+        tier_name: string;
+        checked_in_at: string;
+    } | null;
+    stats: CheckInStats;
+}

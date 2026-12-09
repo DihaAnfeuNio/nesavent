@@ -1,0 +1,143 @@
+import type {
+    AudienceType,
+    CampusLocation,
+    EventCategory,
+    EventStatus,
+    Faculty,
+    OrderStatus,
+    OrgType,
+    OrganizerStatus,
+    TicketStatus,
+} from '@/types/nesavent';
+
+export const CAMPUS_LABELS: Record<CampusLocation, string> = {
+    ketintang: 'Kampus Ketintang',
+    lidah_wetan: 'Kampus Lidah Wetan',
+    magetan: 'Kampus 5 Magetan',
+    online: 'Online / Hybrid',
+};
+
+export const FACULTY_LABELS: Record<Faculty, string> = {
+    FT: 'FT — Teknik',
+    FEB: 'FEB — Ekonomika & Bisnis',
+    FMIPA: 'FMIPA — MIPA',
+    FISIPOL: 'FISIPOL — Ilmu Sosial & Politik',
+    FH: 'FH — Hukum',
+    FV: 'FV — Vokasi',
+    FIP: 'FIP — Ilmu Pendidikan',
+    FBS: 'FBS — Bahasa & Seni',
+    FIKK: 'FIKK — Keolahragaan & Kesehatan',
+    FPsi: 'FPsi — Psikologi',
+    FK: 'FK — Kedokteran',
+    FKP: 'FKP — Ketahanan Pangan',
+    LINTAS_FAKULTAS: 'Lintas Fakultas',
+};
+
+export const CATEGORY_LABELS: Record<EventCategory, string> = {
+    seminar_workshop: 'Seminar & Workshop',
+    konser_hiburan: 'Konser & Hiburan',
+    kompetisi_lomba: 'Kompetisi & Lomba',
+    olahraga_esport: 'Olahraga & E-Sport',
+    seni_budaya: 'Seni & Budaya',
+    organisasi_pelatihan: 'Organisasi & Pelatihan',
+};
+
+export const AUDIENCE_LABELS: Record<AudienceType, string> = {
+    public: 'Terbuka untuk Umum',
+    unesa_only: 'Khusus Civitas UNESA',
+};
+
+export const ORG_TYPE_LABELS: Record<OrgType, string> = {
+    ukm: 'UKM',
+    bem: 'BEM',
+    hima: 'HIMA',
+    fakultas: 'Fakultas / Prodi',
+    komunitas: 'Komunitas Kampus',
+};
+
+export const EVENT_STATUS_LABELS: Record<EventStatus, string> = {
+    draft: 'Draf',
+    published: 'Dipublikasikan',
+    closed: 'Penjualan Ditutup',
+    cancelled: 'Dibatalkan',
+};
+
+export const ORGANIZER_STATUS_LABELS: Record<OrganizerStatus, string> = {
+    pending: 'Menunggu Persetujuan',
+    approved: 'Disetujui',
+    rejected: 'Ditolak',
+    suspended: 'Ditangguhkan',
+};
+
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+    pending: 'Menunggu Pembayaran',
+    paid: 'Lunas',
+    expired: 'Kedaluwarsa',
+    cancelled: 'Dibatalkan',
+};
+
+export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
+    valid: 'Aktif',
+    cancelled: 'Dibatalkan',
+};
+
+export function formatRupiah(amount: number): string {
+    if (amount <= 0) return 'Gratis';
+    return new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        maximumFractionDigits: 0,
+    }).format(amount);
+}
+
+export function formatDateTimeId(isoOrTs: string | null | undefined): string {
+    if (!isoOrTs) return '-';
+    const d = new Date(isoOrTs);
+    if (Number.isNaN(d.getTime())) return isoOrTs;
+    return new Intl.DateTimeFormat('id-ID', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    }).format(d);
+}
+
+export function formatDateRangeId(start: string, end: string): string {
+    const s = new Date(start);
+    const e = new Date(end);
+    if (Number.isNaN(s.getTime())) return start;
+    const dateStr = new Intl.DateTimeFormat('id-ID', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+    }).format(s);
+    const startTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' }).format(s);
+    if (Number.isNaN(e.getTime())) return `${dateStr} • ${startTime}`;
+    const endTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' }).format(e);
+    return `${dateStr} • ${startTime}–${endTime} WIB`;
+}
+
+export function posterUrl(posterPath: string | null | undefined): string | null {
+    if (!posterPath) return null;
+    if (posterPath.startsWith('http://') || posterPath.startsWith('https://') || posterPath.startsWith('/')) {
+        return posterPath;
+    }
+    return `/storage/${posterPath}`;
+}
+
+export function toDatetimeLocalValue(iso: string | null | undefined): string {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function getCookieValue(name: string): string {
+    if (typeof document === 'undefined') return '';
+    const match = document.cookie.split('; ').find((row) => row.startsWith(`${name}=`));
+    return match ? decodeURIComponent(match.slice(name.length + 1)) : '';
+}

@@ -1,0 +1,161 @@
+import { Link } from '@inertiajs/react';
+import { ArrowLeft, Building2, CalendarDays, MapPin, Tag, Users } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Separator } from '@/components/ui/separator';
+import { AudienceBadge, CampusBadge, FacultyBadge } from '@/components/unesa/CampusBadge';
+import { CheckoutDrawer } from '@/components/unesa/CheckoutDrawer';
+import { StatusBanner } from '@/components/unesa/StatusBanner';
+import { AppLayout } from '@/layouts/AppLayout';
+import { CATEGORY_LABELS, ORG_TYPE_LABELS, formatDateRangeId, posterUrl } from '@/lib/format';
+import type { PublicEventDetail, PublicOrganizerSummary, PublicTier } from '@/types/nesavent';
+
+export default function Show({
+    event,
+    organizer,
+    tiers,
+    status_banner,
+    can_checkout,
+    user_unesa_eligible,
+}: {
+    event: PublicEventDetail;
+    organizer: PublicOrganizerSummary;
+    tiers: PublicTier[];
+    status_banner: string | null;
+    can_checkout: boolean;
+    user_unesa_eligible: boolean;
+}) {
+    const imgUrl = posterUrl(event.poster_path);
+
+    return (
+        <AppLayout title={event.title}>
+            <div className="flex flex-col gap-6">
+                <div>
+                    <Link
+                        href="/"
+                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
+                    >
+                        <ArrowLeft className="size-4" />
+                        Kembali ke Katalog Event
+                    </Link>
+                </div>
+
+                <StatusBanner statusBanner={status_banner} />
+
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+                    <div className="flex flex-col gap-6 lg:col-span-7">
+                        <div className="overflow-hidden rounded-2xl border border-border bg-unesa-navy shadow-xs">
+                            {imgUrl ? (
+                                <img
+                                    src={imgUrl}
+                                    alt={`Poster ${event.title}`}
+                                    className="max-h-96 w-full object-cover"
+                                />
+                            ) : (
+                                <div className="flex min-h-56 flex-col justify-between bg-gradient-to-br from-unesa-navy via-unesa-navy to-unesa-navy-deep p-6 text-white sm:p-8">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="rounded-md border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-bold tracking-wide uppercase">
+                                            {CATEGORY_LABELS[event.category] ?? event.category}
+                                        </span>
+                                        <span className="text-xs font-semibold text-amber-300">
+                                            Universitas Negeri Surabaya
+                                        </span>
+                                    </div>
+                                    <div className="mt-8">
+                                        <p className="text-xs font-semibold text-amber-300">{organizer.name}</p>
+                                        <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                                            {event.title}
+                                        </h2>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        <Card>
+                            <CardHeader>
+                                <div className="mb-2 flex flex-wrap gap-2">
+                                    <CampusBadge campus={event.campus_location} />
+                                    <FacultyBadge faculty={event.faculty} />
+                                    <AudienceBadge audience={event.audience_type} />
+                                    <Badge variant="outline">
+                                        <Tag className="size-3" />
+                                        {CATEGORY_LABELS[event.category] ?? event.category}
+                                    </Badge>
+                                </div>
+                                <CardTitle className="text-2xl sm:text-3xl">{event.title}</CardTitle>
+                                <p className="mt-1 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                                    {event.summary}
+                                </p>
+                            </CardHeader>
+
+                            <CardContent className="flex flex-col gap-5">
+                                <Separator />
+
+                                <div className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-muted/40 p-4 sm:grid-cols-2">
+                                    <div className="flex items-start gap-2.5">
+                                        <CalendarDays className="mt-0.5 size-4 shrink-0 text-primary" />
+                                        <div>
+                                            <p className="text-xs font-semibold text-muted-foreground uppercase">
+                                                Waktu Pelaksanaan
+                                            </p>
+                                            <p className="mt-0.5 text-sm font-semibold text-foreground">
+                                                {formatDateRangeId(event.start_at, event.end_at)}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-start gap-2.5">
+                                        <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
+                                        <div>
+                                            <p className="text-xs font-semibold text-muted-foreground uppercase">
+                                                Lokasi / Ruangan
+                                            </p>
+                                            <p className="mt-0.5 text-sm font-semibold text-foreground">
+                                                {event.venue_name}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex items-start gap-2.5 sm:col-span-2">
+                                        <Building2 className="mt-0.5 size-4 shrink-0 text-primary" />
+                                        <div>
+                                            <p className="text-xs font-semibold text-muted-foreground uppercase">
+                                                Penyelenggara Resmi
+                                            </p>
+                                            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                                                <span className="inline-flex items-center gap-1 text-sm font-bold text-foreground">
+                                                    <Users className="size-3.5 text-primary" />
+                                                    {organizer.name}
+                                                </span>
+                                                <Badge variant="secondary">
+                                                    {ORG_TYPE_LABELS[organizer.org_type] ?? organizer.org_type}
+                                                </Badge>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-col gap-2">
+                                    <h3 className="text-base font-bold text-foreground">Tentang Acara Ini</h3>
+                                    <p className="whitespace-pre-line text-sm leading-relaxed text-foreground/90">
+                                        {event.description}
+                                    </p>
+                                </div>
+                            </CardContent>
+                        </Card>
+                    </div>
+
+                    <div className="lg:col-span-5">
+                        <CheckoutDrawer
+                            eventSlug={event.slug}
+                            audienceType={event.audience_type}
+                            tiers={tiers}
+                            canCheckout={can_checkout}
+                            userUnesaEligible={user_unesa_eligible}
+                        />
+                    </div>
+                </div>
+            </div>
+        </AppLayout>
+    );
+}

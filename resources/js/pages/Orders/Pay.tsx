@@ -1,0 +1,247 @@
+import { Link, router, usePage } from '@inertiajs/react';
+import { AlertTriangle, CheckCircle2, Clock, QrCode, XCircle } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { useEffect, useState } from 'react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Separator } from '@/components/ui/separator';
+import { OrderStatusBadge } from '@/components/unesa/CampusBadge';
+import { AppLayout } from '@/layouts/AppLayout';
+import { formatDateTimeId, formatRupiah } from '@/lib/format';
+import type { EventStatus, OrderAttendee, OrderModel, SharedPageProps, TicketTierModel } from '@/types/nesavent';
+
+export default function Pay({
+    order,
+    event,
+    tier,
+    attendees,
+    qris_payload,
+    is_expired,
+    is_simulation,
+}: {
+    order: OrderModel;
+    event: { id: number; title: string; slug: string; venue_name: string; start_at: string; status: EventStatus };
+    tier: TicketTierModel;
+    attendees: OrderAttendee[];
+    qris_payload: string;
+    is_expired: boolean;
+    is_simulation: boolean;
+}) {
+    const [remainingSec, setRemainingSec] = useState<number>(() => {
+        const diff = Math.floor((new Date(order.expires_at).getTime() - Date.now()) / 1000);
+        return Math.max(0, diff);
+    });
+    const [processing, setProcessing] = useState(false);
+    const errors = usePage<SharedPageProps>().props.errors ?? {};
+    const actionError = errors.order || errors.status || errors.quantity;
+
+    useEffect(() => {
+        if (order.status !== 'pending' || is_expired) return;
+        const timer = setInterval(() => {
+            const diff = Math.floor((new Date(order.expires_at).getTime() - Date.now()) / 1000);
+            setRemainingSec(Math.max(0, diff));
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [order.expires_at, order.status, is_expired]);
+
+    const mins = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+    const secs = String(remainingSec % 60).padStart(2, '0');
+    const effectiveExpired = is_expired || remainingSec === 0 || order.status === 'expired';
+    const canAct = order.status === 'pending' && !effectiveExpired;
+
+    const handleSimulatePay = () => {
+        setProcessing(true);
+        router.post(
+            `/orders/${order.order_code}/pay/simulate`,
+            {},
+            {
+                onFinish: () => setProcessing(false),
+            },
+        );
+    };
+
+    const handleCancel = () => {
+        setProcessing(true);
+        router.post(
+            `/orders/${order.order_code}/cancel`,
+            {},
+            {
+                onFinish: () => setProcessing(false),
+            },
+        );
+    };
+
+    return (
+        <AppLayout title={`Pembayaran ${order.order_code}`}>
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <p className="text-xs font-semibold tracking-wider text-primary uppercase">
+                            Pesanan #{order.order_code}
+                        </p>
+                        <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
+                            Pembayaran Tiket Event
+                        </h1>
+                    </div>
+                    <OrderStatusBadge
+                        status={effectiveExpired && order.status === 'pending' ? 'expired' : order.status}
+                    />
+                </div>
+
+                {is_simulation && (
+                    <Alert variant="info">
+                        <QrCode />
+                        <div className="flex flex-col gap-1">
+                            <AlertTitle>Mode Simulasi Pembayaran QRIS</AlertTitle>
+                            <AlertDescription>
+                                Pembayaran ini menggunakan simulator QRIS lokal Nesavent tanpa memotong saldo nyata.
+                                Gunakan tombol <strong>Simulasikan Pembayaran Berhasil</strong> untuk menerbitkan
+                                e-tiket.
+                            </AlertDescription>
+                        </div>
+                    </Alert>
+                )}
+
+                {actionError && (
+                    <Alert variant="destructive">
+                        <AlertTriangle />
+                        <div className="flex flex-col gap-1">
+                            <AlertTitle>Pembayaran Tidak Dapat Diproses</AlertTitle>
+                            <AlertDescription>{actionError}</AlertDescription>
+                        </div>
+                    </Alert>
+                )}
+
+                {effectiveExpired && order.status === 'pending' && (
+                    <Alert variant="destructive">
+                        <AlertTriangle />
+                        <div className="flex flex-col gap-1">
+                            <AlertTitle>Batas Waktu Pembayaran Habis</AlertTitle>
+                            <AlertDescription>
+                                Waktu tunggu 15 menit telah berakhir. Kuota tiket akan dilepaskan kembali ke katalog.
+                            </AlertDescription>
+                        </div>
+                    </Alert>
+                )}
+
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
+                    <Card className="md:col-span-6">
+                        <CardHeader>
+                            <CardTitle className="flex items-center justify-between gap-2 text-lg">
+                                <span>Kode QRIS</span>
+                                {canAct && (
+                                    <Badge variant="warning" className="font-mono text-xs">
+                                        <Clock className="size-3" />
+                                        {mins}:{secs}
+                                    </Badge>
+                                )}
+                            </CardTitle>
+                            <CardDescription>Berlaku hingga {formatDateTimeId(order.expires_at)}</CardDescription>
+                        </CardHeader>
+
+                        <CardContent className="flex flex-col items-center gap-4">
+                            <div className="rounded-2xl border border-border bg-white p-5 shadow-2xs">
+                                <QRCodeSVG
+                                    value={qris_payload}
+                                    size={200}
+                                    level="M"
+                                    includeMargin={false}
+                                    className={!canAct ? 'opacity-30 grayscale' : ''}
+                                />
+                            </div>
+                            <p className="text-center text-xs text-muted-foreground">
+                                Referensi:{' '}
+                                <code className="font-mono font-semibold">{order.payment_reference ?? '-'}</code>
+                            </p>
+
+                            {canAct ? (
+                                <div className="flex w-full flex-col gap-2.5 pt-2">
+                                    <Button
+                                        variant="gold"
+                                        size="lg"
+                                        disabled={processing}
+                                        onClick={handleSimulatePay}
+                                        className="w-full"
+                                    >
+                                        <CheckCircle2 data-icon="inline-start" />
+                                        {processing ? 'Memproses...' : 'Simulasikan Pembayaran Berhasil'}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        disabled={processing}
+                                        onClick={handleCancel}
+                                        className="w-full text-destructive hover:text-destructive"
+                                    >
+                                        <XCircle data-icon="inline-start" />
+                                        Batalkan Pesanan
+                                    </Button>
+                                </div>
+                            ) : (
+                                <div className="flex w-full flex-col gap-2 pt-2">
+                                    {order.status === 'paid' && (
+                                        <Link href="/tickets" className={buttonVariants({ size: 'lg' })}>
+                                            Lihat E-Tiket Saya
+                                        </Link>
+                                    )}
+                                    <Link
+                                        href={`/events/${event.slug}`}
+                                        className={buttonVariants({ variant: 'outline' })}
+                                    >
+                                        Kembali ke Halaman Event
+                                    </Link>
+                                </div>
+                            )}
+                        </CardContent>
+                    </Card>
+
+                    <Card className="md:col-span-6">
+                        <CardHeader>
+                            <CardTitle className="text-lg">Rincian Pesanan</CardTitle>
+                            <CardDescription>{event.title}</CardDescription>
+                        </CardHeader>
+                        <CardContent className="flex flex-col gap-4 text-sm">
+                            <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Tier Tiket</span>
+                                <span className="font-semibold text-foreground">{tier.name}</span>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Jumlah</span>
+                                <span className="font-semibold text-foreground">{order.quantity} tiket</span>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Harga Satuan</span>
+                                <span className="font-semibold text-foreground">
+                                    {formatRupiah(order.unit_price_idr)}
+                                </span>
+                            </div>
+                            <Separator />
+                            <div className="flex items-center justify-between text-base">
+                                <span className="font-bold text-foreground">Total Bayar</span>
+                                <span className="font-extrabold text-primary">{formatRupiah(order.total_idr)}</span>
+                            </div>
+                            <Separator />
+                            <div className="flex flex-col gap-2">
+                                <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                                    Daftar Peserta ({attendees.length})
+                                </p>
+                                <ul className="flex flex-col gap-2">
+                                    {attendees.map((att, idx) => (
+                                        <li
+                                            key={idx}
+                                            className="flex items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs"
+                                        >
+                                            <span className="font-semibold text-foreground">{att.name}</span>
+                                            <span className="font-mono text-muted-foreground">{att.nim ?? 'Umum'}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        </CardContent>
+                    </Card>
+                </div>
+            </div>
+        </AppLayout>
+    );
+}
