@@ -2,11 +2,14 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, auth, organizer_application, profile, welcome};
-use crate::http::middleware::require_admin;
+use crate::http::handlers::{admin, auth, organizer_application, organizer_events, profile, welcome};
+use crate::http::middleware::{
+    require_admin, require_approved_organizer, require_organizer_event_mutator, require_organizer_event_viewer,
+};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
+    route.get("/storage/posters/{filename}", organizer_events::serve_poster);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", auth::show_login);
@@ -24,6 +27,30 @@ pub fn routes(route: &mut Router) {
         route.get("/organizer/apply", organizer_application::show);
         route.post("/organizer/apply", organizer_application::store);
         route.patch("/organizer/apply", organizer_application::resubmit);
+
+        route.get("/organizer", organizer_events::dashboard);
+        route.middleware(require_approved_organizer).group(|route| {
+            route.get("/organizer/events/create", organizer_events::create_form);
+            route.post("/organizer/events", organizer_events::store);
+        });
+        route.middleware(require_organizer_event_viewer).group(|route| {
+            route.get("/organizer/events/{event}", organizer_events::show);
+        });
+        route.middleware(require_organizer_event_mutator).group(|route| {
+            route.get("/organizer/events/{event}/edit", organizer_events::edit_form);
+            route.patch("/organizer/events/{event}", organizer_events::update_event);
+            route.delete("/organizer/events/{event}", organizer_events::destroy);
+            route.post("/organizer/events/{event}/status", organizer_events::update_status);
+            route.post("/organizer/events/{event}/tiers", organizer_events::store_tier);
+            route.patch(
+                "/organizer/events/{event}/tiers/{ticket_tier}",
+                organizer_events::update_tier,
+            );
+            route.delete(
+                "/organizer/events/{event}/tiers/{ticket_tier}",
+                organizer_events::destroy_tier,
+            );
+        });
 
         route.middleware(require_admin).group(|route| {
             route.get("/admin", admin::dashboard);

@@ -1,0 +1,529 @@
+use laravel::http::{Response, StatusCode, UploadedFile, header};
+use laravel::inertia::{self, Page, props};
+use laravel::model::{create, update};
+use laravel::prelude::*;
+use laravel::storage;
+use laravel::time::Timestamp;
+use serde::Serialize;
+
+use crate::domain::unesa::{
+    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrganizerStatus, unesa_reference_options,
+};
+use crate::models::{Event, Organizer, TicketTier, User};
+use crate::policies::{can_create_organizer_event, can_mutate_organizer_event, can_view_organizer_event};
+use crate::services::event_lifecycle::{
+    LifecycleError, UpdateTierParams, UploadError, delete_event, delete_ticket_tier, is_safe_poster_filename,
+    poster_content_type, transition_event_status, update_ticket_tier, validate_and_store_poster,
+};
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct EventUpsertInput {
+    #[validate(
+        required.message("Judul event wajib diisi."),
+        min_length(3).message("Judul event minimal 3 karakter."),
+        max_length(180).message("Judul event maksimal 180 karakter.")
+    )]
+    pub title: String,
+    #[validate(
+        required.message("Ringkasan event wajib diisi."),
+        min_length(10).message("Ringkasan event minimal 10 karakter."),
+        max_length(400).message("Ringkasan event maksimal 400 karakter.")
+    )]
+    pub summary: String,
+    #[validate(
+        required.message("Deskripsi lengkap event wajib diisi."),
+        min_length(10).message("Deskripsi lengkap event minimal 10 karakter."),
+        max_length(10000).message("Deskripsi event maksimal 10000 karakter.")
+    )]
+    pub description: String,
+    #[validate(invalid = "Kategori event tidak valid.")]
+    pub category: EventCategory,
+    #[validate(invalid = "Lokasi kampus UNESA tidak valid.")]
+    pub campus_location: CampusLocation,
+    #[validate(invalid = "Pilihan fakultas tidak valid.")]
+    pub faculty: Faculty,
+    #[validate(
+        required.message("Nama tempat/ruang acara wajib diisi."),
+        min_length(2).message("Nama tempat acara minimal 2 karakter."),
+        max_length(255).message("Nama tempat acara maksimal 255 karakter.")
+    )]
+    pub venue_name: String,
+    #[validate(invalid = "Pilihan target peserta tidak valid.")]
+    pub audience_type: AudienceType,
+    #[validate(required.message("Waktu mulai acara wajib diisi."))]
+    pub start_at: Timestamp,
+    #[validate(required.message("Waktu selesai acara wajib diisi."))]
+    pub end_at: Timestamp,
+    pub poster: Option<UploadedFile>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct EventStatusInput {
+    #[validate(invalid = "Status event target tidak valid.")]
+    pub status: EventStatus,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct TicketTierUpsertInput {
+    #[validate(
+        required.message("Nama tier tiket wajib diisi."),
+        min_length(2).message("Nama tier tiket minimal 2 karakter."),
+        max_length(120).message("Nama tier tiket maksimal 120 karakter.")
+    )]
+    pub name: String,
+    #[validate(max_length(500).message("Deskripsi tier maksimal 500 karakter."))]
+    pub description: Option<String>,
+    #[validate(min_value(0).message("Harga tiket tidak boleh negatif."))]
+    pub price_idr: i64,
+    #[validate(min_value(1).message("Kuota tiket minimal 1."))]
+    pub quota: i64,
+    #[serde(default = "default_max_per_order")]
+    #[validate(min_value(1).message("Batas per pesanan minimal 1 tiket."))]
+    pub max_per_order: i64,
+    pub sales_start_at: Option<Timestamp>,
+    pub sales_end_at: Option<Timestamp>,
+    #[serde(default = "default_is_active")]
+    pub is_active: bool,
+    #[serde(default)]
+    pub sort_order: i64,
+}
+
+const fn default_max_per_order() -> i64 {
+    4
+}
+
+const fn default_is_active() -> bool {
+    true
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct OrganizerDashboardStats {
+    total_events: usize,
+    published_events: usize,
+    total_tickets_sold: i64,
+    total_tickets_checked_in: i64,
+}
+
+async fn require_portal_organizer(user: &User) -> laravel::Result<Option<Organizer>> {
+    let Some(organizer) = Organizer::first_where(Organizer::user_id.eq(user.id)).await? else {
+        return Ok(None);
+    };
+    if matches!(organizer.status, OrganizerStatus::Approved | OrganizerStatus::Suspended) {
+        Ok(Some(organizer))
+    } else {
+        Ok(None)
+    }
+}
+
+async fn require_owned_organizer(user: &User) -> laravel::Result<Organizer> {
+    let Some(organizer) = Organizer::first_where(Organizer::user_id.eq(user.id)).await? else {
+        laravel::abort!(403, "Anda belum terdaftar sebagai organizer.");
+    };
+    Ok(organizer)
+}
+
+async fn slug_exists(slug: &str, exclude_id: Option<i64>) -> laravel::Result<bool> {
+    let mut query = Event::query().filter(Event::slug.eq(slug));
+    if let Some(id) = exclude_id {
+        query = query.filter(Event::id.ne(id));
+    }
+    query.exists().await
+}
+
+async fn generate_unique_event_slug(title: &str, exclude_id: Option<i64>) -> laravel::Result<String> {
+    let raw = title.ascii().slug();
+    let base = if raw.is_empty() { "event-unesa".to_string() } else { raw };
+
+    for attempt in 0..25 {
+        let candidate = if attempt == 0 {
+            base.clone()
+        } else {
+            format!("{base}-{}", attempt + 1)
+        };
+        if !slug_exists(&candidate, exclude_id).await? {
+            return Ok(candidate);
+        }
+    }
+
+    Ok(format!("{base}-{}", laravel::str::random(6).to_ascii_lowercase()))
+}
+
+fn handle_lifecycle_err(err: LifecycleError) -> laravel::Result<()> {
+    match err {
+        LifecycleError::Validation { field, message } => match field {
+            "quota" => laravel::validation::invalid!(quota => message),
+            "price_idr" => laravel::validation::invalid!(price_idr => message),
+            "max_per_order" => laravel::validation::invalid!(max_per_order => message),
+            "tier" => laravel::validation::invalid!(tier => message),
+            _ => laravel::validation::invalid!(status => message),
+        },
+        LifecycleError::NotFound(msg) => laravel::abort!(404, "{msg}"),
+        LifecycleError::Internal(msg) => Err(laravel::Error::from(std::io::Error::other(msg))),
+    }
+}
+
+fn handle_upload_err(err: UploadError) -> laravel::Result<()> {
+    match err {
+        UploadError::InvalidPoster(message) => laravel::validation::invalid!(poster => message),
+        UploadError::Storage(msg) => Err(laravel::Error::from(std::io::Error::other(msg))),
+    }
+}
+
+fn validate_event_schedule(start_at: Timestamp, end_at: Timestamp) -> laravel::Result<()> {
+    if end_at <= start_at {
+        laravel::validation::invalid!(end_at => "Waktu selesai harus setelah waktu mulai acara.");
+    }
+    Ok(())
+}
+
+/// Renders the organizer event management dashboard (`/organizer`).
+pub async fn dashboard(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
+    let Some(organizer) = require_portal_organizer(&user).await? else {
+        return Ok(Redirect::to("/organizer/apply").into_response());
+    };
+
+    let events = Event::query()
+        .with((Event::ticket_tiers, Event::tickets))
+        .filter(Event::organizer_id.eq(organizer.id))
+        .order_by(Event::created_at.desc())
+        .order_by(Event::id.desc())
+        .get()
+        .await?;
+
+    let stats = OrganizerDashboardStats {
+        total_events: events.len(),
+        published_events: events.iter().filter(|ev| ev.status == EventStatus::Published).count(),
+        total_tickets_sold: events
+            .iter()
+            .flat_map(|ev| &ev.ticket_tiers)
+            .map(|tier| tier.sold_count)
+            .sum(),
+        total_tickets_checked_in: events
+            .iter()
+            .flat_map(|ev| &ev.tickets)
+            .filter(|ticket| ticket.checked_in_at.is_some())
+            .count() as i64,
+    };
+
+    let is_suspended = organizer.status == OrganizerStatus::Suspended;
+
+    Ok(inertia::render(
+        "Organizer/Dashboard",
+        props! {
+            organizer,
+            events,
+            is_suspended,
+            stats,
+        },
+    )
+    .into_response())
+}
+
+/// Renders the event creation form for approved organizers (`/organizer/events/create`).
+pub async fn create_form(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+    let organizer = require_owned_organizer(&user).await?;
+    laravel::abort_unless(can_create_organizer_event(&user, &organizer), 403)?;
+
+    Ok(inertia::render(
+        "Organizer/Events/Form",
+        props! {
+            event => Option::<Event>::None,
+            options => unesa_reference_options(),
+        },
+    ))
+}
+
+/// Stores a new draft event for the authenticated approved organizer (`POST /organizer/events`).
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Valid(form): Valid<EventUpsertInput>,
+) -> laravel::Result<Redirect> {
+    let organizer = require_owned_organizer(&user).await?;
+    laravel::abort_unless(can_create_organizer_event(&user, &organizer), 403)?;
+
+    validate_event_schedule(form.start_at, form.end_at)?;
+
+    let poster_path = match form.poster.as_ref() {
+        Some(file) => match validate_and_store_poster(file).await {
+            Ok(path) => Some(path),
+            Err(err) => {
+                handle_upload_err(err)?;
+                unreachable!()
+            }
+        },
+        None => None,
+    };
+
+    let slug = generate_unique_event_slug(&form.title, None).await?;
+
+    let event = create!(Event {
+        organizer_id: organizer.id,
+        title: form.title,
+        slug,
+        summary: form.summary,
+        description: form.description,
+        poster_path,
+        category: form.category,
+        campus_location: form.campus_location,
+        faculty: form.faculty,
+        venue_name: form.venue_name,
+        audience_type: form.audience_type,
+        start_at: form.start_at,
+        end_at: form.end_at,
+        status: EventStatus::Draft,
+    })
+    .await?;
+
+    inertia::flash(
+        "toast",
+        "Event draf berhasil dibuat. Tambahkan tier tiket sebelum publikasi.",
+    )?;
+    Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
+}
+
+/// Displays an organizer's event management detail page (`/organizer/events/{event}`).
+pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) -> laravel::Result<Page> {
+    let organizer = require_owned_organizer(&user).await?;
+    laravel::abort_unless(can_view_organizer_event(&user, &organizer, &event), 403)?;
+
+    event.load((Event::ticket_tiers, Event::orders, Event::tickets)).await?;
+    let is_suspended = organizer.status == OrganizerStatus::Suspended;
+
+    Ok(inertia::render(
+        "Organizer/Events/Show",
+        props! {
+            event,
+            organizer,
+            is_suspended,
+            options => unesa_reference_options(),
+        },
+    ))
+}
+
+/// Renders the event edit form (`/organizer/events/{event}/edit`).
+pub async fn edit_form(Authenticated(user): Authenticated<User>, mut event: Event) -> laravel::Result<Page> {
+    let organizer = require_owned_organizer(&user).await?;
+    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+
+    event.load(Event::ticket_tiers).await?;
+
+    Ok(inertia::render(
+        "Organizer/Events/Form",
+        props! {
+            event,
+            options => unesa_reference_options(),
+        },
+    ))
+}
+
+/// Updates event metadata and optional poster (`PATCH /organizer/events/{event}`).
+pub async fn update_event(
+    Authenticated(user): Authenticated<User>,
+    mut event: Event,
+    Valid(form): Valid<EventUpsertInput>,
+) -> laravel::Result<Redirect> {
+    let organizer = require_owned_organizer(&user).await?;
+    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+
+    if event.status == EventStatus::Cancelled {
+        laravel::validation::invalid!(status => "Event yang sudah dibatalkan tidak dapat diubah.");
+    }
+
+    validate_event_schedule(form.start_at, form.end_at)?;
+
+    let next_poster = match form.poster.as_ref() {
+        Some(file) => match validate_and_store_poster(file).await {
+            Ok(path) => Some(path),
+            Err(err) => {
+                handle_upload_err(err)?;
+                unreachable!()
+            }
+        },
+        None => event.poster_path.clone(),
+    };
+    let old_poster = if form.poster.is_some() {
+        event.poster_path.clone()
+    } else {
+        None
+    };
+
+    update!(event {
+        title: form.title,
+        summary: form.summary,
+        description: form.description,
+        poster_path: next_poster,
+        category: form.category,
+        campus_location: form.campus_location,
+        faculty: form.faculty,
+        venue_name: form.venue_name,
+        audience_type: form.audience_type,
+        start_at: form.start_at,
+        end_at: form.end_at,
+    })
+    .await?;
+
+    if let Some(old_path) = old_poster {
+        let _ = storage::disk("public")?.delete(&old_path).await;
+    }
+
+    inertia::flash("toast", "Detail event berhasil diperbarui.")?;
+    Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
+}
+
+/// Hard-deletes an unused draft event (`DELETE /organizer/events/{event}`).
+pub async fn destroy(Authenticated(user): Authenticated<User>, event: Event) -> laravel::Result<Redirect> {
+    let organizer = require_owned_organizer(&user).await?;
+    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+
+    if let Err(err) = delete_event(&event).await {
+        handle_lifecycle_err(err)?;
+    }
+
+    inertia::flash("toast", "Event draf berhasil dihapus.")?;
+    Ok(Redirect::to("/organizer"))
+}
+
+/// Transitions an event status (`POST /organizer/events/{event}/status`).
+pub async fn update_status(
+    Authenticated(user): Authenticated<User>,
+    event: Event,
+    Valid(form): Valid<EventStatusInput>,
+) -> laravel::Result<Redirect> {
+    let organizer = require_owned_organizer(&user).await?;
+    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+
+    if let Err(err) = transition_event_status(event.id, form.status).await {
+        handle_lifecycle_err(err)?;
+    }
+
+    let message = match form.status {
+        EventStatus::Published => "Event berhasil dipublikasikan ke katalog UNESA.",
+        EventStatus::Closed => "Penjualan tiket event telah ditutup.",
+        EventStatus::Cancelled => "Event telah dibatalkan; pesanan tertunda dan tiket aktif otomatis dibatalkan.",
+        EventStatus::Draft => "Status event diperbarui.",
+    };
+    inertia::flash("toast", message)?;
+
+    Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
+}
+
+/// Creates a ticket tier for an event (`POST /organizer/events/{event}/tiers`).
+pub async fn store_tier(
+    Authenticated(user): Authenticated<User>,
+    event: Event,
+    Valid(form): Valid<TicketTierUpsertInput>,
+) -> laravel::Result<Redirect> {
+    let organizer = require_owned_organizer(&user).await?;
+    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+
+    if event.status == EventStatus::Cancelled {
+        laravel::validation::invalid!(status => "Tidak dapat menambah tier pada event yang sudah dibatalkan.");
+    }
+
+    create!(TicketTier {
+        event_id: event.id,
+        name: form.name,
+        description: form.description,
+        price_idr: form.price_idr,
+        quota: form.quota,
+        sold_count: 0,
+        reserved_count: 0,
+        max_per_order: form.max_per_order,
+        sales_start_at: form.sales_start_at,
+        sales_end_at: form.sales_end_at,
+        is_active: form.is_active,
+        sort_order: form.sort_order,
+    })
+    .await?;
+
+    inertia::flash("toast", "Tier tiket berhasil ditambahkan.")?;
+    Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
+}
+
+/// Updates an existing ticket tier (`PATCH /organizer/events/{event}/tiers/{ticket_tier}`).
+pub async fn update_tier(
+    Authenticated(user): Authenticated<User>,
+    event: Event,
+    ticket_tier: TicketTier,
+    Valid(form): Valid<TicketTierUpsertInput>,
+) -> laravel::Result<Redirect> {
+    let organizer = require_owned_organizer(&user).await?;
+    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+
+    if let Err(err) = update_ticket_tier(
+        &event,
+        ticket_tier.id,
+        UpdateTierParams {
+            name: form.name,
+            description: form.description,
+            price_idr: form.price_idr,
+            quota: form.quota,
+            max_per_order: form.max_per_order,
+            sales_start_at: form.sales_start_at,
+            sales_end_at: form.sales_end_at,
+            is_active: form.is_active,
+            sort_order: form.sort_order,
+        },
+    )
+    .await
+    {
+        handle_lifecycle_err(err)?;
+    }
+
+    inertia::flash("toast", "Tier tiket berhasil diperbarui.")?;
+    Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
+}
+
+/// Deletes an unused ticket tier (`DELETE /organizer/events/{event}/tiers/{ticket_tier}`).
+pub async fn destroy_tier(
+    Authenticated(user): Authenticated<User>,
+    event: Event,
+    ticket_tier: TicketTier,
+) -> laravel::Result<Redirect> {
+    let organizer = require_owned_organizer(&user).await?;
+    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+
+    if let Err(err) = delete_ticket_tier(&event, ticket_tier.id).await {
+        handle_lifecycle_err(err)?;
+    }
+
+    inertia::flash("toast", "Tier tiket berhasil dihapus.")?;
+    Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
+}
+
+/// Safely serves uploaded event posters from the `public` storage disk (`/storage/posters/{filename}`).
+pub async fn serve_poster(request: Request) -> laravel::Result<Response> {
+    let filename = request
+        .uri()
+        .path()
+        .strip_prefix("/storage/posters/")
+        .unwrap_or_default();
+    if !is_safe_poster_filename(filename) {
+        return Err(laravel::abort(404));
+    }
+
+    let Some(content_type) = poster_content_type(filename) else {
+        return Err(laravel::abort(404));
+    };
+
+    let path = format!("posters/{filename}");
+    let disk = storage::disk("public")?;
+    if !disk.exists(&path).await? {
+        return Err(laravel::abort(404));
+    }
+
+    let bytes = disk.get(&path).await?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
