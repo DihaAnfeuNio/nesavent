@@ -11,7 +11,7 @@ pub struct OrderAttendee {
     pub nim: Option<String>,
 }
 
-#[model]
+#[model(route_key = "order_code")]
 pub struct Order {
     pub id: i64,
     pub order_code: String,

@@ -2,7 +2,9 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, auth, events, organizer_application, organizer_events, profile};
+use crate::http::handlers::{
+    admin, auth, checkout, events, my_tickets, organizer_application, organizer_events, profile,
+};
 use crate::http::middleware::{
     require_admin, require_approved_organizer, require_organizer_event_mutator, require_organizer_event_viewer,
 };
@@ -22,6 +24,12 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(Authenticate).group(|route| {
         route.post("/logout", auth::logout);
+
+        route.get("/tickets", my_tickets::index);
+        route.post("/events/{event}/checkout", checkout::store);
+        route.get("/orders/{order}/pay", checkout::show_pay);
+        route.post("/orders/{order}/pay/simulate", checkout::simulate_pay);
+        route.post("/orders/{order}/cancel", checkout::cancel);
 
         route.get("/profile/unesa", profile::edit);
         route.patch("/profile/unesa", profile::update);

@@ -1,6 +1,8 @@
 pub mod admin;
 pub mod auth;
+pub mod checkout;
 pub mod events;
+pub mod my_tickets;
 pub mod organizer_application;
 pub mod organizer_events;
 pub mod profile;
