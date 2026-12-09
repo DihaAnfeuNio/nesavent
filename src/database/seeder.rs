@@ -273,6 +273,38 @@ pub async fn seed_dev_data() -> laravel::Result<()> {
                 },
             ],
         },
+        SeedEvent {
+            organizer_id: bem_ft.id,
+            title: "Expo Inovasi Ketahanan Pangan & Urban Farming FKP UNESA",
+            slug: "expo-inovasi-ketahanan-pangan-fkp-unesa",
+            summary: "Pameran riset teknologi pangan, akuakultur, agribisnis digital, dan workshop urban farming di Kampus 3 UNESA Moestopo.",
+            description: "Agenda kolaborasi mahasiswa Fakultas Ketahanan Pangan (FKP) UNESA di Kampus 3 Moestopo Surabaya yang menampilkan inovasi pengolahan pangan lokal, akuakultur berkelanjutan, serta pelatihan hidroponik praktis.",
+            category: EventCategory::SeminarWorkshop,
+            campus_location: CampusLocation::Moestopo,
+            faculty: Faculty::FKP,
+            venue_name: "Auditorium Kampus 3 UNESA Moestopo, Jl. Prof. Dr. Moestopo No. 4",
+            audience_type: AudienceType::Public,
+            days_from_now: 12,
+            duration_hours: 5,
+            tiers: &[
+                SeedTier {
+                    name: "Pengunjung Umum & Mahasiswa (Gratis)",
+                    description: "Akses area pameran inovasi pangan dan sesi diskusi terbuka.",
+                    price_idr: 0,
+                    quota: 120,
+                    max_per_order: 2,
+                    sort_order: 1,
+                },
+                SeedTier {
+                    name: "Workshop Hidroponik & Sertifikat",
+                    description: "Termasuk kit praktik urban farming dasar dan e-sertifikat.",
+                    price_idr: 30_000,
+                    quota: 50,
+                    max_per_order: 2,
+                    sort_order: 2,
+                },
+            ],
+        },
     ];
 
     for seed in &events {

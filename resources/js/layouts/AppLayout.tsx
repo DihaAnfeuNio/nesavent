@@ -319,7 +319,9 @@ export function AppLayout({ title, children }: { title: string; children: React.
                     <p className="font-semibold text-foreground">
                         Nesavent — Platform Ticketing & Event Kampus Universitas Negeri Surabaya
                     </p>
-                    <p>Kampus Ketintang • Kampus Lidah Wetan • Kampus 5 Magetan • Hybrid/Online</p>
+                    <p>
+                        Kampus 1 Ketintang • Kampus 2 Lidah Wetan • Kampus 3 Moestopo • Kampus 5 Magetan • Hybrid/Online
+                    </p>
                 </div>
             </footer>
         </div>

@@ -19,7 +19,7 @@ Alih-alih sekadar aplikasi contoh CRUD, `nesavent` menyelesaikan skenario nyata 
 ### Goals (Target Versi Pertama / v1)
 1. **Eksplorasi nyata Laravel Rust:** Memanfaatkan pola idiomatis Laravel Rust (routing, middleware, auth/policies, typed models & eager loading, forward-only migrations, Inertia + React + TypeScript + Tailwind, local storage, testing).
 2. **Multi-organizer kampus UNESA:** Organisasi kampus (UKM/BEM/HIMA/Fakultas) dapat mengajukan akun organizer, disetujui oleh Admin, lalu membuat & mengelola event, tier tiket, dan check-in peserta secara mandiri.
-3. **Identitas & eksplorasi khas UNESA:** Filter event berdasarkan lokasi kampus (Ketintang, Lidah Wetan, Kampus 5 Magetan, Online), 12 fakultas resmi UNESA + Lintas Fakultas, dan kategori event; dukungan profil mahasiswa UNESA (NIM, fakultas, prodi, kampus) serta aturan akses event (`Khusus Civitas UNESA` vs `Terbuka untuk Umum`).
+3. **Identitas & eksplorasi khas UNESA:** Filter event berdasarkan lokasi kampus (Kampus 1 Ketintang, Kampus 2 Lidah Wetan, Kampus 3 Moestopo, Kampus 5 Magetan, Online), 12 fakultas resmi UNESA + Lintas Fakultas, dan kategori event; dukungan profil mahasiswa UNESA (NIM, fakultas, prodi, kampus) serta aturan akses event (`Khusus Civitas UNESA` vs `Terbuka untuk Umum`).
 4. **Transaksi tiket anti-oversell:** Multi-tier tiket (Gratis, Presale, Reguler, VIP) dengan proteksi kuota atomik, batas waktu bayar 15 menit, dan pelepasan kuota kedaluwarsa yang idempoten.
 5. **Simulasi checkout QRIS & e-ticket siap pakai:** Alur pembayaran simulasi (QRIS dummy) yang rapi dan terabstraksi, menghasilkan e-ticket dengan QR Code bertanda tangan HMAC serta halaman check-in panitia (scan kamera + input manual).
 6. **Pengalaman lokal zero-friction:** Berjalan langsung dengan SQLite tanpa Docker daemon, lengkap dengan seed data event & akun UNESA agar langsung dapat diuji.
@@ -70,13 +70,15 @@ Tiga pendekatan dipertimbangkan di atas satu monolith full-stack Laravel Rust:
 
 ### 5.1 Referensi Domain Kampus UNESA
 - **Lokasi Kampus (`campus_location`):**
-  - `ketintang` — Kampus Ketintang (Surabaya)
-  - `lidah_wetan` — Kampus Lidah Wetan (Surabaya)
+  - `ketintang` — Kampus 1 Ketintang (Surabaya)
+  - `lidah_wetan` — Kampus 2 Lidah Wetan (Surabaya)
+  - `moestopo` — Kampus 3 Moestopo (Surabaya)
   - `magetan` — Kampus 5 Magetan (PSDKU)
   - `online` — Online / Hybrid
 - **Daftar Fakultas (`faculty`):**
-  - Kampus Ketintang: `FT` (Fakultas Teknik), `FEB` (Fakultas Ekonomika dan Bisnis), `FMIPA` (Fakultas Matematika dan Ilmu Pengetahuan Alam), `FISIPOL` (Fakultas Ilmu Sosial dan Ilmu Politik), `FH` (Fakultas Hukum), `FV` (Fakultas Vokasi)
-  - Kampus Lidah Wetan: `FIP` (Fakultas Ilmu Pendidikan), `FBS` (Fakultas Bahasa dan Seni), `FIKK` (Fakultas Ilmu Keolahragaan dan Kesehatan), `FPsi` (Fakultas Psikologi), `FK` (Fakultas Kedokteran), `FKP` (Fakultas Ketahanan Pangan)
+  - Kampus 1 Ketintang: `FT` (Fakultas Teknik), `FEB` (Fakultas Ekonomika dan Bisnis), `FMIPA` (Fakultas Matematika dan Ilmu Pengetahuan Alam), `FISIPOL` (Fakultas Ilmu Sosial dan Ilmu Politik), `FH` (Fakultas Hukum), `FV` (Fakultas Vokasi)
+  - Kampus 2 Lidah Wetan: `FIP` (Fakultas Ilmu Pendidikan), `FBS` (Fakultas Bahasa dan Seni), `FIKK` (Fakultas Ilmu Keolahragaan dan Kesehatan), `FPsi` (Fakultas Psikologi), `FK` (Fakultas Kedokteran)
+  - Kampus 3 Moestopo: `FKP` (Fakultas Ketahanan Pangan)
   - Umum kampus: `LINTAS_FAKULTAS` (Lintas Fakultas / Universitas — untuk UKM Universitas, BEM-U, MPM, dll.)
 - **Kategori Event (`category`):**
   - `seminar_workshop` (Seminar & Workshop)
@@ -216,7 +218,7 @@ Entitas inti yang akan dipetakan ke forward-only migrations & `#[model]` Laravel
 - Pemilihan paket frontend spesifik untuk render QR (mis. `qrcode.react`) dan scan kamera browser (mis. `html5-qrcode`) yang kompatibel dengan React + Vite Plus pada starter kit.
 - Konfigurasi tepat SQLite WAL & transaksi sesuai API SQLx/Laravel Rust pada versi beta terpasang.
 - Detail salinan teks validasi, layout komponen Tailwind, serta skenario lengkap test suite (termasuk uji konkurensi anti-oversell, expiry idempotensi, otorisasi lintas organizer, dan check-in anti-duplikat).
-- Isi detail data contoh seeder (event UNESA lintas kampus Ketintang, Lidah Wetan, dan Magetan).
+- Isi detail data contoh seeder (event UNESA lintas kampus Ketintang, Lidah Wetan, Moestopo, dan Magetan).
 
 ---
 

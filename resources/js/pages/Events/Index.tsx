@@ -85,8 +85,8 @@ export default function Index({
                                 Temukan Seminar, Festival, &amp; Lomba Resmi Kampus UNESA
                             </h1>
                             <p className="mt-2 text-sm leading-relaxed text-slate-200 sm:text-base">
-                                Jelajahi agenda UKM, BEM, HIMA, dan fakultas di Ketintang, Lidah Wetan, Magetan, hingga
-                                online — pesan tiket cepat dengan e-tiket QR instan.
+                                Jelajahi agenda UKM, BEM, HIMA, dan fakultas di Ketintang, Lidah Wetan, Moestopo,
+                                Magetan, hingga online — pesan tiket cepat dengan e-tiket QR instan.
                             </p>
                         </div>
 

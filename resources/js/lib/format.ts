@@ -11,8 +11,9 @@ import type {
 } from '@/types/nesavent';
 
 export const CAMPUS_LABELS: Record<CampusLocation, string> = {
-    ketintang: 'Kampus Ketintang',
-    lidah_wetan: 'Kampus Lidah Wetan',
+    ketintang: 'Kampus 1 Ketintang',
+    lidah_wetan: 'Kampus 2 Lidah Wetan',
+    moestopo: 'Kampus 3 Moestopo',
     magetan: 'Kampus 5 Magetan',
     online: 'Online / Hybrid',
 };

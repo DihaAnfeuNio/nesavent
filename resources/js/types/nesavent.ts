@@ -1,4 +1,4 @@
-export type CampusLocation = 'ketintang' | 'lidah_wetan' | 'magetan' | 'online';
+export type CampusLocation = 'ketintang' | 'lidah_wetan' | 'moestopo' | 'magetan' | 'online';
 
 export type Faculty =
     | 'FT'

@@ -65,13 +65,15 @@ macro_rules! impl_domain_enum {
 pub enum CampusLocation {
     Ketintang,
     LidahWetan,
+    Moestopo,
     Magetan,
     Online,
 }
 
 impl_domain_enum!(CampusLocation {
-    Ketintang => ("ketintang", "Kampus Ketintang (Surabaya)"),
-    LidahWetan => ("lidah_wetan", "Kampus Lidah Wetan (Surabaya)"),
+    Ketintang => ("ketintang", "Kampus 1 Ketintang (Surabaya)"),
+    LidahWetan => ("lidah_wetan", "Kampus 2 Lidah Wetan (Surabaya)"),
+    Moestopo => ("moestopo", "Kampus 3 Moestopo (Surabaya)"),
     Magetan => ("magetan", "Kampus 5 Magetan (PSDKU)"),
     Online => ("online", "Online / Hybrid"),
 });
