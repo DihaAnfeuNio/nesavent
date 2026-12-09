@@ -1,3 +1,4 @@
+pub mod checkin;
 pub mod event_lifecycle;
 pub mod ordering;
 pub mod payment;

@@ -3,7 +3,7 @@ use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, auth, checkout, events, my_tickets, organizer_application, organizer_events, profile,
+    admin, auth, checkin, checkout, events, my_tickets, organizer_application, organizer_events, profile,
 };
 use crate::http::middleware::{
     require_admin, require_approved_organizer, require_organizer_event_mutator, require_organizer_event_viewer,
@@ -60,6 +60,8 @@ pub fn routes(route: &mut Router) {
                 "/organizer/events/{event}/tiers/{ticket_tier}",
                 organizer_events::destroy_tier,
             );
+            route.get("/organizer/events/{event}/check-in", checkin::index);
+            route.post("/organizer/events/{event}/check-in", checkin::scan);
         });
 
         route.middleware(require_admin).group(|route| {

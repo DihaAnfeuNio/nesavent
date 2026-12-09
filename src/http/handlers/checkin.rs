@@ -1,0 +1,148 @@
+use laravel::http::Json;
+use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::Serialize;
+
+use crate::domain::unesa::TicketStatus;
+use crate::models::{Event, Organizer, Ticket, TicketTier, User};
+use crate::policies::can_mutate_organizer_event;
+use crate::services::checkin::{CheckInError, CheckInInput, CheckedInTicketInfo, verify_and_check_in};
+use crate::services::ticket_crypto::app_signing_key;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CheckInStatsProp {
+    pub total_valid: usize,
+    pub checked_in: usize,
+    pub remaining: usize,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CheckInAttendeeRow {
+    pub id: i64,
+    pub ticket_code: String,
+    pub attendee_name: String,
+    pub attendee_nim: Option<String>,
+    pub tier_name: String,
+    pub status: TicketStatus,
+    pub checked_in_at: Option<Timestamp>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CheckInScanResponse {
+    pub outcome: &'static str,
+    pub message: String,
+    pub ticket: Option<CheckedInTicketInfo>,
+    pub stats: CheckInStatsProp,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ScanCheckInInput {
+    #[validate(max_length(255))]
+    pub qr_payload: Option<String>,
+    #[validate(max_length(64))]
+    pub ticket_code: Option<String>,
+}
+
+async fn load_stats_and_attendees(event_id: i64) -> laravel::Result<(CheckInStatsProp, Vec<CheckInAttendeeRow>)> {
+    let tickets = Ticket::query()
+        .with(Ticket::ticket_tier)
+        .filter(Ticket::event_id.eq(event_id))
+        .order_by(Ticket::id.desc())
+        .get()
+        .await?;
+
+    let mut total_valid = 0usize;
+    let mut checked_in = 0usize;
+    let mut rows = Vec::with_capacity(tickets.len());
+
+    for t in tickets {
+        let tier: &TicketTier = &t.ticket_tier;
+        if t.status == TicketStatus::Valid {
+            total_valid += 1;
+            if t.checked_in_at.is_some() {
+                checked_in += 1;
+            }
+        }
+        rows.push(CheckInAttendeeRow {
+            id: t.id,
+            ticket_code: t.ticket_code,
+            attendee_name: t.attendee_name,
+            attendee_nim: t.attendee_nim,
+            tier_name: tier.name.clone(),
+            status: t.status,
+            checked_in_at: t.checked_in_at,
+        });
+    }
+
+    let stats = CheckInStatsProp {
+        total_valid,
+        checked_in,
+        remaining: total_valid.saturating_sub(checked_in),
+    };
+    Ok((stats, rows))
+}
+
+/// Renders the organizer event check-in console (`GET /organizer/events/{event}/check-in`).
+pub async fn index(Authenticated(user): Authenticated<User>, mut event: Event) -> laravel::Result<Page> {
+    event.load(Event::organizer).await?;
+    let org: &Organizer = &event.organizer;
+    laravel::abort_unless(can_mutate_organizer_event(&user, org, &event), 403)?;
+
+    let (stats, attendees) = load_stats_and_attendees(event.id).await?;
+
+    Ok(inertia::render(
+        "Organizer/CheckIn",
+        props! {
+            event,
+            stats,
+            attendees,
+        },
+    ))
+}
+
+/// Verifies a QR payload or manual ticket code and checks the attendee in (`POST /organizer/events/{event}/check-in`).
+pub async fn scan(
+    Authenticated(user): Authenticated<User>,
+    mut event: Event,
+    Valid(form): Valid<ScanCheckInInput>,
+) -> laravel::Result<Json<CheckInScanResponse>> {
+    event.load(Event::organizer).await?;
+    let org: &Organizer = &event.organizer;
+    laravel::abort_unless(can_mutate_organizer_event(&user, org, &event), 403)?;
+
+    let check_input = if let Some(payload) = form.qr_payload.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        CheckInInput::QrPayload(payload.to_string())
+    } else if let Some(code) = form.ticket_code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        CheckInInput::ManualCode(code.to_string())
+    } else {
+        laravel::validation::invalid!(
+            ticket_code => "Masukkan kode tiket atau pindai QR terlebih dahulu."
+        );
+    };
+
+    let outcome = match verify_and_check_in(
+        &app_signing_key(),
+        user.id,
+        event.id,
+        check_input,
+        laravel::now().timestamp(),
+    )
+    .await
+    {
+        Ok(outcome) => outcome,
+        Err(CheckInError::Forbidden(msg)) => laravel::abort!(403, "{msg}"),
+        Err(CheckInError::NotFound(msg)) => laravel::abort!(404, "{msg}"),
+        Err(CheckInError::Internal(msg)) => return Err(laravel::Error::from(std::io::Error::other(msg))),
+    };
+
+    let (stats, _) = load_stats_and_attendees(event.id).await?;
+
+    Ok(Json(CheckInScanResponse {
+        outcome: outcome.code(),
+        message: outcome.message(),
+        ticket: outcome.ticket().cloned(),
+        stats,
+    }))
+}
