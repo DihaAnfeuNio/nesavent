@@ -19,6 +19,7 @@
 - Store only owned values/IDs (never borrowed references) in Event, Job, and Workflow structs. Wrap all non-deterministic reads and side effects inside `run.step(...)` in Durable Workflows.
 - Keep `SQLite` (`database-sqlite` + WAL) as the default zero-Docker local development & test setup; PostgreSQL (`database-postgres`) must be cleanly selectable via Cargo feature and `DB_CONNECTION=postgres`.
 - Every task must follow TDD: write failing tests first (`#[laravel::test]`), confirm failure, implement minimal clean code, verify all tests pass, and verify `npm run types:check`, `npm run check`, and `npm run build` (plus `npm run build:ssr` in Phase 4).
+- For every UI, copywriting, CSS, or responsive task: read `DESIGN.md` (`Dial: ENERGY 2 / RHYTHM 2 / MOTION 2`) for direction first, apply `antislop` Mode 1 (DURING) across `antislop-ui`, `antislop-copywriting`, `antislop-layoutmobile`, and `antislop-code`, and conclude with the Delivery Gate PASS/FAIL report.
 
 ## Review Focus
 
