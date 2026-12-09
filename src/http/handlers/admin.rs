@@ -120,7 +120,7 @@ impl From<laravel::Error> for ModerationError {
     }
 }
 
-async fn moderate_organizer(
+struct ModerationCommand {
     admin_id: i64,
     organizer_id: i64,
     expected_status: OrganizerStatus,
@@ -129,7 +129,19 @@ async fn moderate_organizer(
     reason_op: RejectionReasonOp,
     audit_action: &'static str,
     ip: String,
-) -> laravel::Result<()> {
+}
+
+async fn moderate_organizer(cmd: ModerationCommand) -> laravel::Result<()> {
+    let ModerationCommand {
+        admin_id,
+        organizer_id,
+        expected_status,
+        invalid_status_msg,
+        next_status,
+        reason_op,
+        audit_action,
+        ip,
+    } = cmd;
     let now_str = format_sqlite_timestamp(laravel::now().timestamp());
 
     let res = with_immediate_tx::<(), ModerationError, _>(move |conn| {
@@ -243,16 +255,16 @@ pub async fn approve(
 ) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
-    moderate_organizer(
-        admin.id,
-        organizer.id,
-        OrganizerStatus::Pending,
-        "Hanya pengajuan berstatus menunggu persetujuan yang dapat disetujui.",
-        OrganizerStatus::Approved,
-        RejectionReasonOp::Clear,
-        "organizer.approve",
-        request.ip().to_string(),
-    )
+    moderate_organizer(ModerationCommand {
+        admin_id: admin.id,
+        organizer_id: organizer.id,
+        expected_status: OrganizerStatus::Pending,
+        invalid_status_msg: "Hanya pengajuan berstatus menunggu persetujuan yang dapat disetujui.",
+        next_status: OrganizerStatus::Approved,
+        reason_op: RejectionReasonOp::Clear,
+        audit_action: "organizer.approve",
+        ip: request.ip().to_string(),
+    })
     .await?;
 
     inertia::flash("toast", "Pengajuan organizer berhasil disetujui.")?;
@@ -269,16 +281,16 @@ pub async fn reject(
     admin.authorize(AdminPolicy::access, ()).await?;
 
     let (form, request) = input.into_parts();
-    moderate_organizer(
-        admin.id,
-        organizer.id,
-        OrganizerStatus::Pending,
-        "Hanya pengajuan berstatus menunggu persetujuan yang dapat ditolak.",
-        OrganizerStatus::Rejected,
-        RejectionReasonOp::Set(form.rejection_reason),
-        "organizer.reject",
-        request.ip().to_string(),
-    )
+    moderate_organizer(ModerationCommand {
+        admin_id: admin.id,
+        organizer_id: organizer.id,
+        expected_status: OrganizerStatus::Pending,
+        invalid_status_msg: "Hanya pengajuan berstatus menunggu persetujuan yang dapat ditolak.",
+        next_status: OrganizerStatus::Rejected,
+        reason_op: RejectionReasonOp::Set(form.rejection_reason),
+        audit_action: "organizer.reject",
+        ip: request.ip().to_string(),
+    })
     .await?;
 
     inertia::flash("toast", "Pengajuan organizer telah ditolak dengan catatan revisi.")?;
@@ -294,16 +306,16 @@ pub async fn suspend(
 ) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
-    moderate_organizer(
-        admin.id,
-        organizer.id,
-        OrganizerStatus::Approved,
-        "Hanya organizer aktif yang dapat ditangguhkan.",
-        OrganizerStatus::Suspended,
-        RejectionReasonOp::Keep,
-        "organizer.suspend",
-        request.ip().to_string(),
-    )
+    moderate_organizer(ModerationCommand {
+        admin_id: admin.id,
+        organizer_id: organizer.id,
+        expected_status: OrganizerStatus::Approved,
+        invalid_status_msg: "Hanya organizer aktif yang dapat ditangguhkan.",
+        next_status: OrganizerStatus::Suspended,
+        reason_op: RejectionReasonOp::Keep,
+        audit_action: "organizer.suspend",
+        ip: request.ip().to_string(),
+    })
     .await?;
 
     inertia::flash("toast", "Akun organizer berhasil ditangguhkan.")?;
@@ -319,16 +331,16 @@ pub async fn unsuspend(
 ) -> laravel::Result<Redirect> {
     admin.authorize(AdminPolicy::access, ()).await?;
 
-    moderate_organizer(
-        admin.id,
-        organizer.id,
-        OrganizerStatus::Suspended,
-        "Hanya organizer yang ditangguhkan yang dapat diaktifkan kembali.",
-        OrganizerStatus::Approved,
-        RejectionReasonOp::Keep,
-        "organizer.unsuspend",
-        request.ip().to_string(),
-    )
+    moderate_organizer(ModerationCommand {
+        admin_id: admin.id,
+        organizer_id: organizer.id,
+        expected_status: OrganizerStatus::Suspended,
+        invalid_status_msg: "Hanya organizer yang ditangguhkan yang dapat diaktifkan kembali.",
+        next_status: OrganizerStatus::Approved,
+        reason_op: RejectionReasonOp::Keep,
+        audit_action: "organizer.unsuspend",
+        ip: request.ip().to_string(),
+    })
     .await?;
 
     inertia::flash("toast", "Akun organizer berhasil diaktifkan kembali.")?;
