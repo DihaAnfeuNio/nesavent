@@ -6,6 +6,7 @@ use laravel::storage;
 use laravel::time::Timestamp;
 
 use crate::domain::unesa::EventStatus;
+use crate::events::EventCancelled;
 use crate::models::{Event, Order, TicketTier};
 use crate::services::audit::{self, AuditContext};
 use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
@@ -303,9 +304,15 @@ pub async fn transition_event_status(
     })
     .await?;
 
-    Event::find(event_id)
+    let event = Event::find(event_id)
         .await?
-        .ok_or_else(|| LifecycleError::NotFound("Event tidak ditemukan.".into()))
+        .ok_or_else(|| LifecycleError::NotFound("Event tidak ditemukan.".into()))?;
+
+    if let Err(err) = (EventCancelled { event_id: event.id }).dispatch().await {
+        laravel::report(err);
+    }
+
+    Ok(event)
 }
 
 /// Updates an existing ticket tier atomically while enforcing `quota >= sold_count + reserved_count`

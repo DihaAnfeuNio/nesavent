@@ -4,8 +4,9 @@ use laravel::time::{Dates, Timestamp, ToSpan};
 
 use crate::config::services::UnesaConfig;
 use crate::domain::unesa::{
-    AudienceType, EventStatus, OrganizerStatus, is_unesa_eligible_with_verification, is_valid_nim,
+    AudienceType, EventStatus, OrderStatus, OrganizerStatus, is_unesa_eligible_with_verification, is_valid_nim,
 };
+use crate::events::OrderPaid;
 use crate::models::{Order, OrderAttendee};
 use crate::services::payment::{PaymentProvider, SimulatedQrisProvider};
 use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
@@ -500,7 +501,14 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
     })
     .await?;
 
-    Order::find_or_fail(order_id).await.map_err(OrderError::from)
+    let order = Order::find_or_fail(order_id).await.map_err(OrderError::from)?;
+    if order.status == OrderStatus::Paid
+        && let Err(err) = (OrderPaid { order_id: order.id }).dispatch().await
+    {
+        laravel::report(err);
+    }
+
+    Ok(order)
 }
 
 /// Completes a pending simulated QRIS order, moving reserved quota -> sold and issuing tickets.
@@ -606,7 +614,12 @@ pub async fn confirm_simulated_payment(order_id: i64, actor_user_id: i64, now: T
     })
     .await?;
 
-    Order::find_or_fail(order_id).await.map_err(OrderError::from)
+    let order = Order::find_or_fail(order_id).await.map_err(OrderError::from)?;
+    if let Err(err) = (OrderPaid { order_id: order.id }).dispatch().await {
+        laravel::report(err);
+    }
+
+    Ok(order)
 }
 
 /// Cancels a buyer's `pending` order and returns its reserved quota to the ticket tier.

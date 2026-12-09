@@ -18,6 +18,7 @@ pub struct Ticket {
     pub status: TicketStatus,
     pub checked_in_at: Option<Timestamp>,
     pub checked_in_by: Option<i64>,
+    pub reminder_sent_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

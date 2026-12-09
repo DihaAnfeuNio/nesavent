@@ -5,6 +5,7 @@ use laravel::validation::ValidRequest;
 use serde::Serialize;
 
 use crate::domain::unesa::{EventStatus, OrderStatus, OrganizerStatus};
+use crate::events::OrganizerStatusChanged;
 use crate::models::{AuditLog, Event, Order, Organizer, User};
 use crate::policies::AdminPolicy;
 use crate::services::audit;
@@ -144,6 +145,11 @@ async fn moderate_organizer(cmd: ModerationCommand) -> laravel::Result<()> {
     } = cmd;
     let now_str = format_sqlite_timestamp(laravel::now().timestamp());
 
+    let rejection_reason_for_event = match &reason_op {
+        RejectionReasonOp::Set(reason) => Some(reason.clone()),
+        _ => None,
+    };
+
     let res = with_immediate_tx::<(), ModerationError, _>(move |conn| {
         Box::pin(async move {
             let row: Option<(String, String)> = sqlx::query_as("SELECT name, status FROM organizers WHERE id = ?")
@@ -240,7 +246,19 @@ async fn moderate_organizer(cmd: ModerationCommand) -> laravel::Result<()> {
     .await;
 
     match res {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            if let Err(err) = (OrganizerStatusChanged {
+                organizer_id,
+                status: next_status.as_str().to_string(),
+                rejection_reason: rejection_reason_for_event,
+            })
+            .dispatch()
+            .await
+            {
+                laravel::report(err);
+            }
+            Ok(())
+        }
         Err(ModerationError::Validation(msg)) => laravel::validation::invalid!(status => msg),
         Err(ModerationError::NotFound) => laravel::abort!(404, "Pengajuan organizer tidak ditemukan."),
         Err(ModerationError::Internal(err)) => Err(err),

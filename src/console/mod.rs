@@ -11,4 +11,5 @@ fn schedule(schedule: &mut Schedule) {
         .name("release-expired-orders")
         .every_minute()
         .without_overlapping();
+    schedule.job(crate::jobs::SendEventH1Reminders).hourly();
 }
