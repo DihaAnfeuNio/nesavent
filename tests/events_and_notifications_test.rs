@@ -1,6 +1,6 @@
 use app::domain::unesa::{EventStatus, OrganizerStatus};
 use app::events::{EventCancelled, OrderPaid, OrganizerStatusChanged};
-use app::jobs::SendEventH1Reminders;
+use app::jobs::{SendEventH1Reminders, send_event_h1_reminders_with};
 use app::listeners::{SendEventCancelledNotices, SendOrderTicketEmail, SendOrganizerStatusEmail};
 use app::models::{Event, Order, Organizer, Ticket, TicketTier, User};
 use laravel::event::Queued;
@@ -422,6 +422,13 @@ async fn h1_reminder_job_sends_once_in_window_and_skips_ineligible_tickets(app: 
         .for_(Ticket::user, &buyer_valid)
         .create()
         .await?;
+    let ticket_valid_second = Ticket::factory()
+        .for_(Ticket::order, &order_valid)
+        .for_(Ticket::event, &event_in_window)
+        .for_(Ticket::ticket_tier, &tier_in_window)
+        .for_(Ticket::user, &buyer_valid)
+        .create()
+        .await?;
 
     let buyer_cancelled = User::factory().create().await?;
     let order_cancelled = Order::factory()
@@ -506,6 +513,7 @@ async fn h1_reminder_job_sends_once_in_window_and_skips_ineligible_tickets(app: 
             m.has_to(&buyer_valid.email)
                 && m.subject().contains(&event_in_window.title)
                 && text.contains(&ticket_valid.ticket_code)
+                && text.contains(&ticket_valid_second.ticket_code)
                 && !text.to_ascii_lowercase().contains("resmi unesa")
                 && !text.contains('—')
                 && !text.contains('–')
@@ -514,6 +522,8 @@ async fn h1_reminder_job_sends_once_in_window_and_skips_ineligible_tickets(app: 
 
     let reloaded_valid = Ticket::find_or_fail(ticket_valid.id).await?;
     assert!(reloaded_valid.reminder_sent_at.is_some());
+    let reloaded_valid_second = Ticket::find_or_fail(ticket_valid_second.id).await?;
+    assert!(reloaded_valid_second.reminder_sent_at.is_some());
 
     let reloaded_cancelled = Ticket::find_or_fail(ticket_cancelled.id).await?;
     assert!(reloaded_cancelled.reminder_sent_at.is_none());
@@ -524,6 +534,89 @@ async fn h1_reminder_job_sends_once_in_window_and_skips_ineligible_tickets(app: 
         app.job(SendEventH1Reminders).await.assert_succeeded();
         mail.assert_nothing_sent();
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn h1_reminder_partial_failure_attempts_all_groups_and_retries_only_failed(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_second();
+    let now = laravel::now().timestamp();
+
+    let org = Organizer::factory().approved().create().await?;
+    let event = Event::factory()
+        .for_(Event::organizer, &org)
+        .published()
+        .state(move |e, _| e.start_at(now.plus(24.hours())).end_at(now.plus(27.hours())))
+        .create()
+        .await?;
+    let tier = TicketTier::factory()
+        .for_(TicketTier::event, &event)
+        .free()
+        .create()
+        .await?;
+
+    let buyer_ok_1 = User::factory().create().await?;
+    let buyer_fail = User::factory().create().await?;
+    let buyer_ok_2 = User::factory().create().await?;
+
+    let ticket_ok_1 = Ticket::factory()
+        .for_(Ticket::event, &event)
+        .for_(Ticket::ticket_tier, &tier)
+        .for_(Ticket::user, &buyer_ok_1)
+        .create()
+        .await?;
+    let ticket_fail = Ticket::factory()
+        .for_(Ticket::event, &event)
+        .for_(Ticket::ticket_tier, &tier)
+        .for_(Ticket::user, &buyer_fail)
+        .create()
+        .await?;
+    let ticket_ok_2 = Ticket::factory()
+        .for_(Ticket::event, &event)
+        .for_(Ticket::ticket_tier, &tier)
+        .for_(Ticket::user, &buyer_ok_2)
+        .create()
+        .await?;
+
+    let fail_user_id = buyer_fail.id;
+    let attempted = std::sync::Arc::new(std::sync::Mutex::new(Vec::<i64>::new()));
+    let attempted_clone = std::sync::Arc::clone(&attempted);
+
+    let res = send_event_h1_reminders_with(move |user, _subject, _body| {
+        let attempted = std::sync::Arc::clone(&attempted_clone);
+        async move {
+            attempted.lock().expect("mutex").push(user.id);
+            if user.id == fail_user_id {
+                return Err(laravel::Error::from(std::io::Error::other("simulated mailer error")));
+            }
+            Ok(())
+        }
+    })
+    .await;
+
+    assert!(res.is_err(), "partial delivery failure should return Err for job retry");
+
+    // All three groups must have been attempted (buyer_ok_2 after buyer_fail was not stranded)
+    let attempted_ids = attempted.lock().expect("mutex").clone();
+    assert_eq!(attempted_ids.len(), 3);
+    assert!(attempted_ids.contains(&buyer_ok_1.id));
+    assert!(attempted_ids.contains(&buyer_fail.id));
+    assert!(attempted_ids.contains(&buyer_ok_2.id));
+
+    // Successful groups stay marked, failed group is reset to NULL for retry
+    assert!(Ticket::find_or_fail(ticket_ok_1.id).await?.reminder_sent_at.is_some());
+    assert!(Ticket::find_or_fail(ticket_ok_2.id).await?.reminder_sent_at.is_some());
+    assert!(Ticket::find_or_fail(ticket_fail.id).await?.reminder_sent_at.is_none());
+
+    // Retry delivers ONLY to buyer_fail without spamming buyer_ok_1 or buyer_ok_2
+    let mail = mail::fake();
+    app.job(SendEventH1Reminders).await.assert_succeeded();
+    mail.assert_sent_times::<Message>(1);
+    mail.assert_sent_where::<Message>(|m| m.has_to(&buyer_fail.email));
+    assert!(Ticket::find_or_fail(ticket_fail.id).await?.reminder_sent_at.is_some());
 
     Ok(())
 }

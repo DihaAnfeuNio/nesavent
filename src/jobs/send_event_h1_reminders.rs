@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashSet};
+use std::future::Future;
 
 use laravel::db::sqlx;
 use laravel::mail::{self, Message};
@@ -27,6 +28,20 @@ fn format_wib(ts: Timestamp) -> String {
 /// Finds `published` events (with `approved` organizers) starting within `23..=25` hours,
 /// atomically marks `reminder_sent_at` on eligible `valid` tickets, and sends H-1 reminder emails.
 pub async fn send_event_h1_reminders() -> laravel::Result<usize> {
+    send_event_h1_reminders_with(|user, subject, body| async move {
+        mail::to(&user).send(Message::new().subject(subject).text(body)).await?;
+        Ok(())
+    })
+    .await
+}
+
+/// Executes the H-1 reminder pass using a custom async delivery closure so partial delivery
+/// failures can be tested deterministically while keeping retry state consistent.
+pub async fn send_event_h1_reminders_with<F, Fut>(mut sender: F) -> laravel::Result<usize>
+where
+    F: FnMut(User, String, String) -> Fut,
+    Fut: Future<Output = laravel::Result<()>>,
+{
     let now = laravel::now().timestamp();
     let window_start = now.plus(23.hours());
     let window_end = now.plus(25.hours());
@@ -123,6 +138,9 @@ pub async fn send_event_h1_reminders() -> laravel::Result<usize> {
     }
 
     let mut sent_ticket_count = 0usize;
+    let mut failed_ticket_ids: Vec<i64> = Vec::new();
+    let mut first_error: Option<laravel::Error> = None;
+
     for (_key, group) in groups {
         let subject = format!("[Nesavent] Pengingat Besok (H-1): {}", group.event.title);
         let body = format!(
@@ -145,34 +163,37 @@ pub async fn send_event_h1_reminders() -> laravel::Result<usize> {
             group.ticket_lines.join("\n"),
         );
 
-        match mail::to(&group.user)
-            .send(Message::new().subject(subject).text(body))
-            .await
-        {
-            Ok(_) => {
+        match sender(group.user, subject, body).await {
+            Ok(()) => {
                 sent_ticket_count += group.ticket_ids.len();
             }
             Err(err) => {
-                // Release reminder_sent_at only for tickets whose email failed so a retry can deliver them.
-                let failed_ids = group.ticket_ids;
-                let reset_ts = format_sqlite_timestamp(laravel::now().timestamp());
-                let _ = with_immediate_tx::<(), laravel::Error, _>(move |conn| {
-                    Box::pin(async move {
-                        for ticket_id in failed_ids {
-                            sqlx::query("UPDATE tickets SET reminder_sent_at = NULL, updated_at = ? WHERE id = ?")
-                                .bind(&reset_ts)
-                                .bind(ticket_id)
-                                .execute(&mut *conn)
-                                .await
-                                .map_err(laravel::Error::from)?;
-                        }
-                        Ok(())
-                    })
-                })
-                .await;
-                return Err(err);
+                failed_ticket_ids.extend(group.ticket_ids);
+                first_error.get_or_insert(err);
             }
         }
+    }
+
+    if !failed_ticket_ids.is_empty() {
+        let reset_ts = format_sqlite_timestamp(laravel::now().timestamp());
+        with_immediate_tx::<(), laravel::Error, _>(move |conn| {
+            Box::pin(async move {
+                for ticket_id in failed_ticket_ids {
+                    sqlx::query("UPDATE tickets SET reminder_sent_at = NULL, updated_at = ? WHERE id = ?")
+                        .bind(&reset_ts)
+                        .bind(ticket_id)
+                        .execute(&mut *conn)
+                        .await
+                        .map_err(laravel::Error::from)?;
+                }
+                Ok(())
+            })
+        })
+        .await?;
+    }
+
+    if let Some(err) = first_error {
+        return Err(err);
     }
 
     Ok(sent_ticket_count)
