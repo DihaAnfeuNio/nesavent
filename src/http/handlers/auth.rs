@@ -5,8 +5,8 @@ use laravel::model::create;
 use laravel::prelude::*;
 
 use crate::domain::unesa::{CampusLocation, Faculty, UserRole, unesa_reference_options};
+use crate::http::handlers::events;
 use crate::http::handlers::profile::ensure_valid_optional_nim;
-use crate::http::handlers::welcome;
 use crate::models::User;
 
 #[laravel::input]
@@ -72,7 +72,7 @@ pub async fn login(auth: Auth<User>, Valid(form): Valid<LoginInput>) -> laravel:
     auth.login(&user).remember(form.remember).await?;
     inertia::flash("toast", "Berhasil masuk ke akun Nesavent.")?;
 
-    Ok(Redirect::intended(welcome::show, ()))
+    Ok(Redirect::intended(events::home, ()))
 }
 
 /// Renders the Inertia registration page with UNESA reference options.

@@ -2,13 +2,15 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::{admin, auth, organizer_application, organizer_events, profile, welcome};
+use crate::http::handlers::{admin, auth, events, organizer_application, organizer_events, profile};
 use crate::http::middleware::{
     require_admin, require_approved_organizer, require_organizer_event_mutator, require_organizer_event_viewer,
 };
 
 pub fn routes(route: &mut Router) {
-    route.get("/", welcome::show);
+    route.get("/", events::home);
+    route.get("/events", events::index);
+    route.get("/events/{event}", events::show);
     route.get("/storage/posters/{filename}", organizer_events::serve_poster);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
