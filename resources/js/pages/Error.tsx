@@ -20,6 +20,10 @@ const ERROR_COPY: Record<number, { title: string; detail: string }> = {
         title: 'Halaman Tidak Ditemukan',
         detail: 'Tautan yang Anda buka mungkin sudah berubah, dihapus, atau event belum dipublikasikan.',
     },
+    429: {
+        title: 'Terlalu Banyak Permintaan',
+        detail: 'Anda melakukan terlalu banyak percobaan dalam waktu singkat. Silakan tunggu sebentar lalu coba lagi.',
+    },
     500: {
         title: 'Gangguan Server',
         detail: 'Terjadi kesalahan internal saat memproses permintaan Anda. Silakan coba beberapa saat lagi.',

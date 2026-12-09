@@ -1,5 +1,5 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::PreventRequestForgery;
+use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
@@ -17,16 +17,22 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", auth::show_login);
-        route.post("/login", auth::login);
+        route
+            .post("/login", auth::login)
+            .middleware(Throttle::per_minute(10).bucket("auth-login"));
         route.get("/register", auth::show_register);
-        route.post("/register", auth::register);
+        route
+            .post("/register", auth::register)
+            .middleware(Throttle::per_minute(10).bucket("auth-register"));
     });
 
     route.middleware(Authenticate).group(|route| {
         route.post("/logout", auth::logout);
 
         route.get("/tickets", my_tickets::index);
-        route.post("/events/{event}/checkout", checkout::store);
+        route
+            .post("/events/{event}/checkout", checkout::store)
+            .middleware(Throttle::per_minute(10).bucket("checkout"));
         route.get("/orders/{order}/pay", checkout::show_pay);
         route.post("/orders/{order}/pay/simulate", checkout::simulate_pay);
         route.post("/orders/{order}/cancel", checkout::cancel);
@@ -61,7 +67,9 @@ pub fn routes(route: &mut Router) {
                 organizer_events::destroy_tier,
             );
             route.get("/organizer/events/{event}/check-in", checkin::index);
-            route.post("/organizer/events/{event}/check-in", checkin::scan);
+            route
+                .post("/organizer/events/{event}/check-in", checkin::scan)
+                .middleware(Throttle::per_minute(120).bucket("checkin"));
         });
 
         route.middleware(require_admin).group(|route| {

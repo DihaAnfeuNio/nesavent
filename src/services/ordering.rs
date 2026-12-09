@@ -8,6 +8,8 @@ use crate::services::payment::{PaymentProvider, SimulatedQrisProvider};
 use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
 use crate::services::ticket_crypto::generate_ticket_code;
 
+pub const MAX_ACTIVE_PENDING_ORDERS_PER_USER: i64 = 3;
+
 #[derive(Debug, thiserror::Error, Status)]
 pub enum OrderError {
     #[error("{message}")]
@@ -108,32 +110,11 @@ fn normalize_attendees(quantity: i64, attendees: Vec<OrderAttendee>) -> Result<V
     Ok(normalized)
 }
 
-async fn release_expired_in_tx(
+async fn release_expired_rows_in_tx(
     conn: &mut sqlx::SqliteConnection,
     now_str: &str,
-    filter_tier_id: Option<i64>,
+    expired_rows: Vec<(i64, i64, i64)>,
 ) -> Result<u64, OrderError> {
-    let expired_rows: Vec<(i64, i64, i64)> = if let Some(tier_id) = filter_tier_id {
-        sqlx::query_as(
-            "SELECT id, ticket_tier_id, quantity FROM orders \
-             WHERE ticket_tier_id = ? AND status = 'pending' AND expires_at <= ?",
-        )
-        .bind(tier_id)
-        .bind(now_str)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(laravel::Error::from)?
-    } else {
-        sqlx::query_as(
-            "SELECT id, ticket_tier_id, quantity FROM orders \
-             WHERE status = 'pending' AND expires_at <= ?",
-        )
-        .bind(now_str)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(laravel::Error::from)?
-    };
-
     let mut released = 0u64;
     for (order_id, tier_id, qty) in expired_rows {
         let updated = sqlx::query(
@@ -164,6 +145,53 @@ async fn release_expired_in_tx(
     }
 
     Ok(released)
+}
+
+async fn release_expired_in_tx(
+    conn: &mut sqlx::SqliteConnection,
+    now_str: &str,
+    filter_tier_id: Option<i64>,
+) -> Result<u64, OrderError> {
+    let expired_rows: Vec<(i64, i64, i64)> = if let Some(tier_id) = filter_tier_id {
+        sqlx::query_as(
+            "SELECT id, ticket_tier_id, quantity FROM orders \
+             WHERE ticket_tier_id = ? AND status = 'pending' AND expires_at <= ?",
+        )
+        .bind(tier_id)
+        .bind(now_str)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(laravel::Error::from)?
+    } else {
+        sqlx::query_as(
+            "SELECT id, ticket_tier_id, quantity FROM orders \
+             WHERE status = 'pending' AND expires_at <= ?",
+        )
+        .bind(now_str)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(laravel::Error::from)?
+    };
+
+    release_expired_rows_in_tx(conn, now_str, expired_rows).await
+}
+
+async fn release_user_expired_in_tx(
+    conn: &mut sqlx::SqliteConnection,
+    now_str: &str,
+    user_id: i64,
+) -> Result<u64, OrderError> {
+    let expired_rows: Vec<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT id, ticket_tier_id, quantity FROM orders \
+         WHERE user_id = ? AND status = 'pending' AND expires_at <= ?",
+    )
+    .bind(user_id)
+    .bind(now_str)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(laravel::Error::from)?;
+
+    release_expired_rows_in_tx(conn, now_str, expired_rows).await
 }
 
 async fn insert_issued_tickets(
@@ -244,8 +272,9 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
 
     let order_id = with_immediate_tx::<i64, OrderError, _>(move |conn| {
         Box::pin(async move {
-            // Reclaim any expired pending holds on this tier before checking quota or user caps.
+            // Reclaim any expired pending holds on this tier or user before checking quota or user caps.
             release_expired_in_tx(conn, &now_str, Some(ticket_tier_id)).await?;
+            release_user_expired_in_tx(conn, &now_str, user_id).await?;
 
             let user_row: Option<(String, Option<String>, Option<String>)> =
                 sqlx::query_as("SELECT email, nim, faculty FROM users WHERE id = ?")
@@ -347,6 +376,27 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
 
             let order_code = generate_order_code();
             let is_free = price_idr == 0;
+
+            if !is_free {
+                let (active_pending_count,): (i64,) = sqlx::query_as(
+                    "SELECT COUNT(*) FROM orders \
+                     WHERE user_id = ? AND status = 'pending' AND expires_at > ?",
+                )
+                .bind(user_id)
+                .bind(&now_str)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?;
+
+                if active_pending_count >= MAX_ACTIVE_PENDING_ORDERS_PER_USER {
+                    return Err(OrderError::validation(
+                        "order",
+                        format!(
+                            "Anda masih memiliki {MAX_ACTIVE_PENDING_ORDERS_PER_USER} pesanan menunggu pembayaran. Selesaikan atau batalkan salah satu pesanan sebelum membuat reservasi baru."
+                        ),
+                    ));
+                }
+            }
 
             let quota_res = if is_free {
                 sqlx::query(
