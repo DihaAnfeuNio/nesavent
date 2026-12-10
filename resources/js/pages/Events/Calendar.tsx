@@ -68,6 +68,7 @@ export default function Calendar({
     const activeCampus = filters.campus ?? '';
     const monthLabel = `${INDONESIAN_MONTHS[month - 1] ?? String(month)} ${year}`;
     const todayMonth = today_iso.slice(0, 7);
+    const isCurrentMonth = current_month === todayMonth;
 
     const navigateCalendar = (nextMonth: string, nextCampus: string) => {
         setSelectedDate(null);
@@ -109,41 +110,42 @@ export default function Calendar({
                     <div className="flex flex-wrap items-center gap-2">
                         <Button
                             type="button"
-                            variant="outline"
+                            variant="secondary"
                             size="sm"
-                            aria-label="Bulan sebelumnya"
-                            onClick={() => navigateCalendar(prev_month, activeCampus)}
-                            className="min-h-10 min-w-10 px-2.5"
+                            disabled={isCurrentMonth}
+                            onClick={() => navigateCalendar(todayMonth, activeCampus)}
+                            className={`min-h-10 px-3 text-xs font-semibold ${isCurrentMonth ? 'opacity-50' : ''}`}
                         >
-                            <ChevronLeft className="size-4" aria-hidden="true" />
+                            Bulan Ini
                         </Button>
 
-                        <span className="min-w-36 text-center text-sm font-bold text-foreground sm:text-base">
-                            {monthLabel}
-                        </span>
-
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            aria-label="Bulan berikutnya"
-                            onClick={() => navigateCalendar(next_month, activeCampus)}
-                            className="min-h-10 min-w-10 px-2.5"
-                        >
-                            <ChevronRight className="size-4" aria-hidden="true" />
-                        </Button>
-
-                        {current_month !== todayMonth && (
+                        <div className="flex items-center gap-1.5">
                             <Button
                                 type="button"
-                                variant="secondary"
+                                variant="outline"
                                 size="sm"
-                                onClick={() => navigateCalendar(todayMonth, activeCampus)}
-                                className="min-h-10 px-3 text-xs font-semibold"
+                                aria-label="Bulan sebelumnya"
+                                onClick={() => navigateCalendar(prev_month, activeCampus)}
+                                className="min-h-10 min-w-10 px-2.5"
                             >
-                                Bulan Ini
+                                <ChevronLeft className="size-4" aria-hidden="true" />
                             </Button>
-                        )}
+
+                            <span className="w-40 shrink-0 text-center text-sm font-bold text-foreground sm:text-base">
+                                {monthLabel}
+                            </span>
+
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                aria-label="Bulan berikutnya"
+                                onClick={() => navigateCalendar(next_month, activeCampus)}
+                                className="min-h-10 min-w-10 px-2.5"
+                            >
+                                <ChevronRight className="size-4" aria-hidden="true" />
+                            </Button>
+                        </div>
                     </div>
                 </section>
 
