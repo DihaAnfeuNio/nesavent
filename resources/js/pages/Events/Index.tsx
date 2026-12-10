@@ -166,14 +166,9 @@ export default function Index({
         <AppLayout title="Katalog Event Kampus UNESA">
             <div className="flex flex-col gap-6">
                 <section className="flex flex-col gap-4 border-b border-border/80 pb-5 lg:flex-row lg:items-end lg:justify-between">
-                    <div className="max-w-xl">
-                        <h1 className="text-2xl font-extrabold tracking-tight text-unesa-navy sm:text-3xl">
-                            Agenda Kampus UNESA
-                        </h1>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            Seminar, festival, lomba, dan pelatihan mahasiswa lintas kampus UNESA.
-                        </p>
-                    </div>
+                    <h1 className="text-2xl font-extrabold tracking-tight text-unesa-navy sm:text-3xl">
+                        Katalog Event
+                    </h1>
 
                     <form onSubmit={handleSearch} className="flex w-full items-center gap-2 lg:max-w-md">
                         <div className="relative flex-1">
