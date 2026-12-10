@@ -47,6 +47,7 @@ async fn profile_organizer_admin_shared_inertia_auth_props_include_user_and_orga
             .equals("slug", &organizer.slug)
             .equals("status", "rejected")
             .equals("rejection_reason", "Dokumen kepengurusan belum lengkap.")
+            .equals("member_role", "owner")
     });
 
     Ok(())

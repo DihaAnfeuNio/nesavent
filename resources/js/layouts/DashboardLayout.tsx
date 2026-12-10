@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CalendarPlus, LayoutDashboard, ShieldCheck } from 'lucide-react';
+import { CalendarPlus, LayoutDashboard, ShieldCheck, Users } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
 import { cn } from '@/lib/utils';
 import type { SharedPageProps } from '@/types/nesavent';
@@ -16,6 +16,9 @@ export function DashboardLayout({
     const page = usePage<SharedPageProps>();
     const currentUrl = page.url;
     const organizer = page.props.auth?.organizer;
+    const memberRole = organizer?.member_role ?? 'owner';
+    const canManageEvents = memberRole === 'owner' || memberRole === 'manager';
+    const canManageTeam = memberRole === 'owner';
 
     const links =
         mode === 'admin'
@@ -34,13 +37,23 @@ export function DashboardLayout({
                       icon: LayoutDashboard,
                       active: currentUrl === '/organizer',
                   },
-                  ...(organizer?.status === 'approved'
+                  ...(organizer?.status === 'approved' && canManageEvents
                       ? [
                             {
                                 href: '/organizer/events/create',
                                 label: 'Buat Event Baru',
                                 icon: CalendarPlus,
                                 active: currentUrl === '/organizer/events/create',
+                            },
+                        ]
+                      : []),
+                  ...(canManageTeam && (organizer?.status === 'approved' || organizer?.status === 'suspended')
+                      ? [
+                            {
+                                href: '/organizer/team',
+                                label: 'Tim Panitia',
+                                icon: Users,
+                                active: currentUrl.startsWith('/organizer/team'),
                             },
                         ]
                       : []),
@@ -65,13 +78,13 @@ export function DashboardLayout({
                                     key={item.href}
                                     href={item.href}
                                     className={cn(
-                                        'inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold transition-colors',
+                                        'inline-flex h-11 items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold transition-colors',
                                         item.active
                                             ? 'border-primary bg-primary text-primary-foreground'
                                             : 'border-border bg-card text-foreground hover:bg-muted',
                                     )}
                                 >
-                                    <Icon className="size-4" />
+                                    <Icon className="size-4" aria-hidden="true" />
                                     {item.label}
                                 </Link>
                             );

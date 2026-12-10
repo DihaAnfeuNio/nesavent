@@ -6,6 +6,7 @@ import type {
     Faculty,
     OrderStatus,
     OrgType,
+    OrganizerMemberRole,
     OrganizerStatus,
     TicketStatus,
 } from '@/types/nesavent';
@@ -77,6 +78,12 @@ export const ORGANIZER_STATUS_LABELS: Record<OrganizerStatus, string> = {
     approved: 'Disetujui',
     rejected: 'Ditolak',
     suspended: 'Ditangguhkan',
+};
+
+export const ORGANIZER_MEMBER_ROLE_LABELS: Record<OrganizerMemberRole, string> = {
+    owner: 'Pemilik / Ketua Panitia',
+    manager: 'Manajer Event',
+    scanner_staff: 'Petugas Check-in',
 };
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {

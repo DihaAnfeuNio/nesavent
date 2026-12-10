@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::domain::unesa::TicketStatus;
 use crate::models::{Event, Organizer, Ticket, TicketTier, User};
-use crate::policies::can_mutate_organizer_event;
+use crate::policies::{can_scan_organizer_event_with_role, resolve_user_role_for_organizer};
 use crate::services::checkin::{CheckInError, CheckInInput, CheckedInTicketInfo, verify_and_check_in};
 use crate::services::ticket_crypto::app_signing_key;
 
@@ -88,7 +88,11 @@ async fn load_stats_and_attendees(event_id: i64) -> laravel::Result<(CheckInStat
 pub async fn index(Authenticated(user): Authenticated<User>, mut event: Event) -> laravel::Result<Page> {
     event.load(Event::organizer).await?;
     let org: &Organizer = &event.organizer;
-    laravel::abort_unless(can_mutate_organizer_event(&user, org, &event), 403)?;
+    let role = resolve_user_role_for_organizer(user.id, org).await?;
+    laravel::abort_unless(
+        role.is_some_and(|r| can_scan_organizer_event_with_role(r, org, &event)),
+        403,
+    )?;
 
     let (stats, attendees) = load_stats_and_attendees(event.id).await?;
 
@@ -110,7 +114,11 @@ pub async fn scan(
 ) -> laravel::Result<Json<CheckInScanResponse>> {
     event.load(Event::organizer).await?;
     let org: &Organizer = &event.organizer;
-    laravel::abort_unless(can_mutate_organizer_event(&user, org, &event), 403)?;
+    let role = resolve_user_role_for_organizer(user.id, org).await?;
+    laravel::abort_unless(
+        role.is_some_and(|r| can_scan_organizer_event_with_role(r, org, &event)),
+        403,
+    )?;
 
     let check_input = if let Some(payload) = form.qr_payload.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         CheckInInput::QrPayload(payload.to_string())

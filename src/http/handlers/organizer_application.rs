@@ -4,8 +4,10 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
-use crate::domain::unesa::{CampusLocation, Faculty, OrgType, OrganizerStatus, unesa_reference_options};
-use crate::models::{Organizer, User};
+use crate::domain::unesa::{
+    CampusLocation, Faculty, OrgType, OrganizerMemberRole, OrganizerStatus, unesa_reference_options,
+};
+use crate::models::{Organizer, OrganizerMember, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -95,7 +97,7 @@ pub async fn store(
 
     let slug = generate_unique_slug(&form.name, None).await?;
 
-    let insert_result = create!(Organizer {
+    let organizer = match create!(Organizer {
         user_id: user.id,
         name: &form.name,
         slug: &slug,
@@ -106,35 +108,47 @@ pub async fn store(
         contact_info: &form.contact_info,
         status: OrganizerStatus::Pending,
     })
-    .await;
+    .await
+    {
+        Ok(org) => org,
+        Err(err) => {
+            if db::is_unique_violation(&err) {
+                if Organizer::query()
+                    .filter(Organizer::user_id.eq(user.id))
+                    .exists()
+                    .await?
+                {
+                    laravel::validation::invalid!(name => "Akun ini sudah memiliki pengajuan atau organisasi terdaftar.");
+                }
 
-    if let Err(err) = insert_result {
-        if db::is_unique_violation(&err) {
-            if Organizer::query()
-                .filter(Organizer::user_id.eq(user.id))
-                .exists()
+                let fallback_slug = format!("{slug}-{}", laravel::str::random(6).to_ascii_lowercase());
+                create!(Organizer {
+                    user_id: user.id,
+                    name: form.name,
+                    slug: fallback_slug,
+                    org_type: form.org_type,
+                    faculty: form.faculty,
+                    campus_location: form.campus_location,
+                    description: form.description,
+                    contact_info: form.contact_info,
+                    status: OrganizerStatus::Pending,
+                })
                 .await?
-            {
-                laravel::validation::invalid!(name => "Akun ini sudah memiliki pengajuan atau organisasi terdaftar.");
+            } else {
+                return Err(err);
             }
-
-            let fallback_slug = format!("{slug}-{}", laravel::str::random(6).to_ascii_lowercase());
-            create!(Organizer {
-                user_id: user.id,
-                name: form.name,
-                slug: fallback_slug,
-                org_type: form.org_type,
-                faculty: form.faculty,
-                campus_location: form.campus_location,
-                description: form.description,
-                contact_info: form.contact_info,
-                status: OrganizerStatus::Pending,
-            })
-            .await?;
-        } else {
-            return Err(err);
         }
-    }
+    };
+
+    OrganizerMember::first_or_create(
+        OrganizerMember::organizer_id.eq(organizer.id) & OrganizerMember::user_id.eq(user.id),
+        create!(OrganizerMember {
+            role: OrganizerMemberRole::Owner,
+            invited_by: None::<i64>,
+            ..
+        }),
+    )
+    .await?;
 
     inertia::flash(
         "toast",

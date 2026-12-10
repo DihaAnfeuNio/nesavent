@@ -103,20 +103,28 @@ pub async fn verify_and_check_in(
 
     with_immediate_tx::<CheckInOutcome, CheckInError, _>(move |conn| {
         Box::pin(async move {
-            let ev_row: Option<(String, i64, String)> = sqlx::query_as(
-                "SELECT e.status, o.user_id, o.status \
+            let ev_row: Option<(String, i64, String, i64)> = sqlx::query_as(
+                "SELECT e.status, o.user_id, o.status, \
+                        EXISTS( \
+                            SELECT 1 FROM organizer_members om \
+                            WHERE om.organizer_id = o.id \
+                              AND om.user_id = ? \
+                              AND om.role IN ('owner', 'manager', 'scanner_staff') \
+                        ) AS is_member \
                  FROM events e INNER JOIN organizers o ON o.id = e.organizer_id \
                  WHERE e.id = ?",
             )
+            .bind(staff_user_id)
             .bind(event_id)
             .fetch_optional(&mut *conn)
             .await
             .map_err(laravel::Error::from)?;
 
-            let Some((ev_status, org_user_id, org_status)) = ev_row else {
+            let Some((ev_status, org_user_id, org_status, is_member)) = ev_row else {
                 return Err(CheckInError::NotFound("Event tidak ditemukan.".into()));
             };
-            if org_user_id != staff_user_id || org_status != "approved" {
+            let has_staff_access = org_user_id == staff_user_id || is_member != 0;
+            if !has_staff_access || org_status != "approved" {
                 return Err(CheckInError::Forbidden(
                     "Anda tidak memiliki izin check-in untuk event ini.".into(),
                 ));

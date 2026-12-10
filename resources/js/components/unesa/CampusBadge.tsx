@@ -6,6 +6,7 @@ import {
     EVENT_STATUS_LABELS,
     FACULTY_LABELS,
     ORDER_STATUS_LABELS,
+    ORGANIZER_MEMBER_ROLE_LABELS,
     ORGANIZER_STATUS_LABELS,
 } from '@/lib/format';
 import type {
@@ -14,6 +15,7 @@ import type {
     EventStatus,
     Faculty,
     OrderStatus,
+    OrganizerMemberRole,
     OrganizerStatus,
 } from '@/types/nesavent';
 
@@ -57,6 +59,11 @@ export function EventStatusBadge({ status }: { status: EventStatus }) {
 export function OrganizerStatusBadge({ status }: { status: OrganizerStatus }) {
     const variant = status === 'approved' ? 'success' : status === 'pending' ? 'warning' : 'destructive';
     return <Badge variant={variant}>{ORGANIZER_STATUS_LABELS[status] ?? status}</Badge>;
+}
+
+export function OrganizerMemberRoleBadge({ role }: { role: OrganizerMemberRole }) {
+    const variant = role === 'owner' ? 'default' : role === 'manager' ? 'secondary' : 'outline';
+    return <Badge variant={variant}>{ORGANIZER_MEMBER_ROLE_LABELS[role] ?? role}</Badge>;
 }
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {

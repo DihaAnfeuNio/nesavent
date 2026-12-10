@@ -43,8 +43,14 @@ export function AppLayout({ title, children }: { title: string; children: React.
 
     const user = auth?.user ?? null;
     const organizer = auth?.organizer ?? null;
+    const hasPortalRole =
+        organizer?.member_role === undefined ||
+        organizer?.member_role === null ||
+        organizer.member_role === 'owner' ||
+        organizer.member_role === 'manager' ||
+        organizer.member_role === 'scanner_staff';
     const isPortalOrganizer =
-        organizer !== null && (organizer.status === 'approved' || organizer.status === 'suspended');
+        organizer !== null && (organizer.status === 'approved' || organizer.status === 'suspended') && hasPortalRole;
 
     const handleLogout = () => {
         setMobileOpen(false);

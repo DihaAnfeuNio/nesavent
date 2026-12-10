@@ -3,10 +3,12 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, auth, checkin, checkout, events, my_tickets, organizer_application, organizer_events, profile, verification,
+    admin, auth, checkin, checkout, events, my_tickets, organizer_application, organizer_events, organizer_team,
+    profile, verification,
 };
 use crate::http::middleware::{
-    require_admin, require_approved_organizer, require_organizer_event_mutator, require_organizer_event_viewer,
+    require_admin, require_approved_organizer, require_organizer_event_mutator, require_organizer_event_scanner,
+    require_organizer_event_viewer, require_organizer_team_mutator, require_organizer_team_viewer,
 };
 
 pub fn routes(route: &mut Router) {
@@ -53,6 +55,14 @@ pub fn routes(route: &mut Router) {
         route.patch("/organizer/apply", organizer_application::resubmit);
 
         route.get("/organizer", organizer_events::dashboard);
+        route.middleware(require_organizer_team_viewer).group(|route| {
+            route.get("/organizer/team", organizer_team::index);
+        });
+        route.middleware(require_organizer_team_mutator).group(|route| {
+            route.post("/organizer/team", organizer_team::store);
+            route.patch("/organizer/team/{member}", organizer_team::update_member);
+            route.delete("/organizer/team/{member}", organizer_team::destroy);
+        });
         route.middleware(require_approved_organizer).group(|route| {
             route.get("/organizer/events/create", organizer_events::create_form);
             route.post("/organizer/events", organizer_events::store);
@@ -74,6 +84,8 @@ pub fn routes(route: &mut Router) {
                 "/organizer/events/{event}/tiers/{ticket_tier}",
                 organizer_events::destroy_tier,
             );
+        });
+        route.middleware(require_organizer_event_scanner).group(|route| {
             route.get("/organizer/events/{event}/check-in", checkin::index);
             route
                 .post("/organizer/events/{event}/check-in", checkin::scan)

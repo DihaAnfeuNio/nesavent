@@ -194,6 +194,34 @@ impl_domain_enum!(OrganizerStatus {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
+pub enum OrganizerMemberRole {
+    Owner,
+    Manager,
+    ScannerStaff,
+}
+
+impl_domain_enum!(OrganizerMemberRole {
+    Owner => ("owner", "Pemilik / Ketua Panitia"),
+    Manager => ("manager", "Manajer Event"),
+    ScannerStaff => ("scanner_staff", "Petugas Check-in"),
+});
+
+impl OrganizerMemberRole {
+    pub const fn can_manage_team(self) -> bool {
+        matches!(self, Self::Owner)
+    }
+
+    pub const fn can_manage_events(self) -> bool {
+        matches!(self, Self::Owner | Self::Manager)
+    }
+
+    pub const fn can_scan_checkin(self) -> bool {
+        matches!(self, Self::Owner | Self::Manager | Self::ScannerStaff)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
 pub enum EventStatus {
     Draft,
     Published,

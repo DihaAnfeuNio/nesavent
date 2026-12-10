@@ -11,11 +11,21 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { AudienceBadge, CampusBadge, EventStatusBadge } from '@/components/unesa/CampusBadge';
 import { DashboardLayout } from '@/layouts/DashboardLayout';
 import { formatDateRangeId, formatRupiah } from '@/lib/format';
-import type { OrganizerEventModel, SharedPageProps, TicketTierModel } from '@/types/nesavent';
+import type { OrganizerEventModel, OrganizerMemberRole, SharedPageProps, TicketTierModel } from '@/types/nesavent';
 
-export default function Show({ event, is_suspended }: { event: OrganizerEventModel; is_suspended: boolean }) {
+export default function Show({
+    event,
+    member_role,
+    is_suspended,
+}: {
+    event: OrganizerEventModel;
+    member_role?: OrganizerMemberRole;
+    is_suspended: boolean;
+}) {
     const page = usePage<SharedPageProps>();
     const pageErrors = page.props.errors ?? {};
+    const activeRole = member_role ?? page.props.auth?.organizer?.member_role ?? 'owner';
+    const canManageEvents = activeRole === 'owner' || activeRole === 'manager';
 
     const [cancelOpen, setCancelOpen] = useState(false);
     const [editingTier, setEditingTier] = useState<TicketTierModel | null>(null);
@@ -116,7 +126,7 @@ export default function Show({ event, is_suspended }: { event: OrganizerEventMod
 
                     {!is_suspended && (
                         <div className="flex flex-wrap items-center gap-2">
-                            {event.status !== 'cancelled' && (
+                            {canManageEvents && event.status !== 'cancelled' && (
                                 <Link
                                     href={`/organizer/events/${event.slug}/edit`}
                                     className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -137,6 +147,20 @@ export default function Show({ event, is_suspended }: { event: OrganizerEventMod
                         </div>
                     )}
                 </div>
+
+                {!is_suspended && !canManageEvents && (
+                    <Alert variant="info">
+                        <QrCode aria-hidden="true" />
+                        <div className="flex flex-col gap-1">
+                            <AlertTitle>Mode Petugas Check-in (Baca-Saja)</AlertTitle>
+                            <AlertDescription>
+                                Anda dapat meninjau detail acara dan membuka Scanner Check-in. Perubahan info event,
+                                status publikasi, dan tier tiket hanya dapat dilakukan oleh Ketua Panitia atau Manajer
+                                Event.
+                            </AlertDescription>
+                        </div>
+                    </Alert>
+                )}
 
                 {is_suspended && (
                     <Alert variant="destructive">
@@ -174,7 +198,7 @@ export default function Show({ event, is_suspended }: { event: OrganizerEventMod
                             </CardDescription>
                         </div>
 
-                        {!is_suspended && (
+                        {!is_suspended && canManageEvents && (
                             <div className="flex flex-wrap gap-2">
                                 {(event.status === 'draft' || event.status === 'closed') && (
                                     <Button variant="default" size="sm" onClick={() => transitionStatus('published')}>
@@ -252,7 +276,7 @@ export default function Show({ event, is_suspended }: { event: OrganizerEventMod
                                                 )}
                                             </TableCell>
                                             <TableCell className="text-right">
-                                                {!is_suspended && event.status !== 'cancelled' && (
+                                                {!is_suspended && canManageEvents && event.status !== 'cancelled' && (
                                                     <div className="inline-flex gap-2">
                                                         <Button
                                                             variant="outline"
@@ -280,7 +304,7 @@ export default function Show({ event, is_suspended }: { event: OrganizerEventMod
                             </TableBody>
                         </Table>
 
-                        {!is_suspended && event.status !== 'cancelled' && (
+                        {!is_suspended && canManageEvents && event.status !== 'cancelled' && (
                             <form
                                 onSubmit={handleCreateTier}
                                 className="flex flex-col gap-4 rounded-xl border border-border bg-muted/40 p-4"

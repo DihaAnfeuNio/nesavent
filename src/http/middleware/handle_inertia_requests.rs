@@ -3,8 +3,9 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
-use crate::domain::unesa::{CampusLocation, Faculty, OrganizerStatus, UserRole};
-use crate::models::{Organizer, User};
+use crate::domain::unesa::{CampusLocation, Faculty, OrganizerMemberRole, OrganizerStatus, UserRole};
+use crate::models::User;
+use crate::policies::{OrganizerMembership, resolve_user_organizer_membership};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct AuthUserProp {
@@ -44,16 +45,18 @@ pub struct AuthOrganizerProp {
     pub slug: String,
     pub status: OrganizerStatus,
     pub rejection_reason: Option<String>,
+    pub member_role: Option<OrganizerMemberRole>,
 }
 
-impl From<&Organizer> for AuthOrganizerProp {
-    fn from(organizer: &Organizer) -> Self {
+impl From<&OrganizerMembership> for AuthOrganizerProp {
+    fn from(membership: &OrganizerMembership) -> Self {
         Self {
-            id: organizer.id,
-            name: organizer.name.clone(),
-            slug: organizer.slug.clone(),
-            status: organizer.status,
-            rejection_reason: organizer.rejection_reason.clone(),
+            id: membership.organizer.id,
+            name: membership.organizer.name.clone(),
+            slug: membership.organizer.slug.clone(),
+            status: membership.organizer.status,
+            rejection_reason: membership.organizer.rejection_reason.clone(),
+            member_role: Some(membership.role),
         }
     }
 }
@@ -69,14 +72,14 @@ pub struct HandleInertiaRequests;
 impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         let user: Option<User> = request.user().await?;
-        let organizer = match &user {
-            Some(user) => Organizer::first_where(Organizer::user_id.eq(user.id)).await?,
+        let membership = match &user {
+            Some(user) => resolve_user_organizer_membership(user.id).await?,
             None => None,
         };
 
         let auth = SharedAuthProp {
             user: user.as_ref().map(AuthUserProp::from),
-            organizer: organizer.as_ref().map(AuthOrganizerProp::from),
+            organizer: membership.as_ref().map(AuthOrganizerProp::from),
         };
 
         Ok(props! {

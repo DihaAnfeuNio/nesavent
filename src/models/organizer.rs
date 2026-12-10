@@ -3,7 +3,7 @@ use laravel::str::Str;
 use laravel::time::Timestamp;
 
 use crate::domain::unesa::{CampusLocation, Faculty, OrgType, OrganizerStatus};
-use crate::models::{Event, User};
+use crate::models::{Event, OrganizerMember, User};
 
 #[model]
 pub struct Organizer {
@@ -30,6 +30,8 @@ pub struct Organizer {
     pub reviewer: BelongsTo<Option<User>>,
     #[has_many]
     pub events: HasMany<Event>,
+    #[has_many]
+    pub members: HasMany<OrganizerMember>,
 }
 
 #[factory(Organizer)]

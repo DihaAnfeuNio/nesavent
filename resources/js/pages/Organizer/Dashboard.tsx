@@ -1,13 +1,19 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { AlertTriangle, CalendarPlus, CheckCircle2, Eye, QrCode, Settings2, Ticket } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { AudienceBadge, CampusBadge, EventStatusBadge, OrganizerStatusBadge } from '@/components/unesa/CampusBadge';
+import {
+    AudienceBadge,
+    CampusBadge,
+    EventStatusBadge,
+    OrganizerMemberRoleBadge,
+    OrganizerStatusBadge,
+} from '@/components/unesa/CampusBadge';
 import { DashboardLayout } from '@/layouts/DashboardLayout';
 import { formatDateTimeId } from '@/lib/format';
-import type { OrganizerEventModel, OrganizerFull } from '@/types/nesavent';
+import type { OrganizerEventModel, OrganizerFull, OrganizerMemberRole, SharedPageProps } from '@/types/nesavent';
 
 interface OrganizerStats {
     total_events: number;
@@ -18,15 +24,21 @@ interface OrganizerStats {
 
 export default function Dashboard({
     organizer,
+    member_role,
     events,
     is_suspended,
     stats,
 }: {
     organizer: OrganizerFull;
+    member_role?: OrganizerMemberRole;
     events: OrganizerEventModel[];
     is_suspended: boolean;
     stats: OrganizerStats;
 }) {
+    const page = usePage<SharedPageProps>();
+    const activeRole = member_role ?? page.props.auth?.organizer?.member_role ?? 'owner';
+    const canManageEvents = activeRole === 'owner' || activeRole === 'manager';
+
     return (
         <DashboardLayout title={`Portal ${organizer.name}`} mode="organizer">
             <div className="flex flex-col gap-6">
@@ -47,9 +59,10 @@ export default function Dashboard({
                     <div className="flex flex-wrap items-center gap-2.5">
                         <span className="text-sm font-bold text-foreground">{organizer.name}</span>
                         <OrganizerStatusBadge status={organizer.status} />
+                        <OrganizerMemberRoleBadge role={activeRole} />
                         <CampusBadge campus={organizer.campus_location} />
                     </div>
-                    {!is_suspended && (
+                    {!is_suspended && canManageEvents && (
                         <Link href="/organizer/events/create" className={buttonVariants({ variant: 'gold' })}>
                             <CalendarPlus className="size-4" />
                             Buat Event Baru
@@ -94,7 +107,9 @@ export default function Dashboard({
                     <CardHeader>
                         <CardTitle>Daftar Event Organisasi</CardTitle>
                         <CardDescription>
-                            Kelola tier tiket, publikasi status, dan pemindaian QR check-in peserta.
+                            {canManageEvents
+                                ? 'Kelola tier tiket, publikasi status, dan pemindaian QR check-in peserta.'
+                                : 'Lihat jadwal event aktif dan buka pemindai QR check-in di gerbang acara.'}
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -103,7 +118,7 @@ export default function Dashboard({
                                 <p className="text-sm text-muted-foreground">
                                     Belum ada event yang dibuat untuk {organizer.name}.
                                 </p>
-                                {!is_suspended && (
+                                {!is_suspended && canManageEvents && (
                                     <Link href="/organizer/events/create" className={buttonVariants()}>
                                         Buat Event Pertama
                                     </Link>
@@ -154,7 +169,7 @@ export default function Dashboard({
                                                             })}
                                                         >
                                                             <Settings2 className="size-3.5" />
-                                                            Kelola
+                                                            {canManageEvents ? 'Kelola' : 'Detail'}
                                                         </Link>
                                                         {!is_suspended &&
                                                             (ev.status === 'published' || ev.status === 'closed') && (

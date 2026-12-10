@@ -24,12 +24,16 @@ const AUDIT_ACTION_META: Record<
     'organizer.unsuspend': { label: 'Aktifkan Organizer', variant: 'default' },
     'event.cancel': { label: 'Batalkan Event', variant: 'destructive' },
     'tier.quota_update': { label: 'Ubah Kuota Tier', variant: 'secondary' },
+    'organizer_team.invite': { label: 'Tambah Staf Panitia', variant: 'default' },
+    'organizer_team.role_update': { label: 'Ubah Peran Staf', variant: 'secondary' },
+    'organizer_team.remove': { label: 'Hapus Staf Panitia', variant: 'warning' },
 };
 
 const AUDIT_TARGET_LABELS: Record<string, string> = {
     organizer: 'Organizer',
     event: 'Event',
     ticket_tier: 'Tier Tiket',
+    organizer_member: 'Anggota Tim',
 };
 
 function parseAuditMetadata(raw: string): Array<{ key: string; value: string }> {

@@ -28,6 +28,7 @@ export type AudienceType = 'public' | 'unesa_only';
 export type OrgType = 'ukm' | 'bem' | 'hima' | 'fakultas' | 'komunitas';
 export type UserRole = 'user' | 'admin';
 export type OrganizerStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+export type OrganizerMemberRole = 'owner' | 'manager' | 'scanner_staff';
 export type EventStatus = 'draft' | 'published' | 'closed' | 'cancelled';
 export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled';
 export type TicketStatus = 'valid' | 'cancelled';
@@ -65,6 +66,29 @@ export interface AuthOrganizer {
     slug: string;
     status: OrganizerStatus;
     rejection_reason: string | null;
+    member_role?: OrganizerMemberRole | null;
+}
+
+export interface OrganizerMemberItem {
+    id: number;
+    organizer_id: number;
+    user_id: number;
+    role: OrganizerMemberRole;
+    invited_by: number | null;
+    created_at: string;
+    updated_at: string;
+    user: {
+        id: number;
+        name: string;
+        email: string;
+        nim: string | null;
+        faculty: Faculty | null;
+    };
+    inviter?: {
+        id: number;
+        name: string;
+        email: string;
+    } | null;
 }
 
 export interface SharedPageProps {

@@ -2,9 +2,10 @@ use laravel::model::create;
 use laravel::time::{Dates, ToSpan};
 
 use crate::domain::unesa::{
-    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrgType, OrganizerStatus, UserRole,
+    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrgType, OrganizerMemberRole, OrganizerStatus,
+    UserRole,
 };
-use crate::models::{Event, Organizer, TicketTier, User};
+use crate::models::{Event, Organizer, OrganizerMember, TicketTier, User};
 
 struct SeedTier<'a> {
     name: &'a str,
@@ -127,6 +128,18 @@ pub async fn seed_dev_data() -> laravel::Result<()> {
         }),
     )
     .await?;
+
+    for (org, owner) in [(&bem_ft, &bem_ft_owner), (&ukm_tari, &ukm_tari_owner)] {
+        OrganizerMember::first_or_create(
+            OrganizerMember::organizer_id.eq(org.id) & OrganizerMember::user_id.eq(owner.id),
+            create!(OrganizerMember {
+                role: OrganizerMemberRole::Owner,
+                invited_by: None::<i64>,
+                ..
+            }),
+        )
+        .await?;
+    }
 
     let events = [
         SeedEvent {

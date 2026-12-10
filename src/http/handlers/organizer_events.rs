@@ -8,10 +8,14 @@ use laravel::validation::ValidRequest;
 use serde::Serialize;
 
 use crate::domain::unesa::{
-    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrganizerStatus, unesa_reference_options,
+    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrganizerMemberRole, OrganizerStatus,
+    unesa_reference_options,
 };
 use crate::models::{Event, Organizer, TicketTier, User};
-use crate::policies::{can_create_organizer_event, can_mutate_organizer_event, can_view_organizer_event};
+use crate::policies::{
+    OrganizerMembership, can_create_organizer_event_with_role, can_mutate_organizer_event_with_role,
+    can_view_organizer_event_with_role, resolve_user_organizer_membership, resolve_user_role_for_organizer,
+};
 use crate::services::audit::AuditContext;
 use crate::services::event_lifecycle::{
     LifecycleError, UpdateTierParams, UploadError, delete_event, delete_ticket_tier, is_safe_poster_filename,
@@ -109,21 +113,38 @@ struct OrganizerDashboardStats {
     total_tickets_checked_in: i64,
 }
 
-async fn require_portal_organizer(user: &User) -> laravel::Result<Option<Organizer>> {
-    let Some(organizer) = Organizer::first_where(Organizer::user_id.eq(user.id)).await? else {
+async fn require_portal_membership(user: &User) -> laravel::Result<Option<OrganizerMembership>> {
+    let Some(membership) = resolve_user_organizer_membership(user.id).await? else {
         return Ok(None);
     };
-    if matches!(organizer.status, OrganizerStatus::Approved | OrganizerStatus::Suspended) {
-        Ok(Some(organizer))
+    if matches!(
+        membership.organizer.status,
+        OrganizerStatus::Approved | OrganizerStatus::Suspended
+    ) {
+        Ok(Some(membership))
     } else {
         Ok(None)
     }
 }
 
-async fn require_owned_organizer(user: &User) -> laravel::Result<Organizer> {
-    let Some(organizer) = Organizer::first_where(Organizer::user_id.eq(user.id)).await? else {
-        laravel::abort!(403, "Anda belum terdaftar sebagai organizer.");
+async fn require_event_creator_organizer(user: &User) -> laravel::Result<(Organizer, OrganizerMemberRole)> {
+    let Some(membership) = resolve_user_organizer_membership(user.id).await? else {
+        laravel::abort!(403, "Anda belum terdaftar sebagai anggota organizer.");
     };
+    laravel::abort_unless(
+        can_create_organizer_event_with_role(membership.role, &membership.organizer),
+        403,
+    )?;
+    Ok((membership.organizer, membership.role))
+}
+
+async fn require_event_mutator_organizer(user: &User, event: &Event) -> laravel::Result<Organizer> {
+    let organizer = Organizer::find_or_fail(event.organizer_id).await?;
+    let role = resolve_user_role_for_organizer(user.id, &organizer).await?;
+    laravel::abort_unless(
+        role.is_some_and(|r| can_mutate_organizer_event_with_role(r, &organizer, event)),
+        403,
+    )?;
     Ok(organizer)
 }
 
@@ -183,9 +204,11 @@ fn validate_event_schedule(start_at: Timestamp, end_at: Timestamp) -> laravel::R
 
 /// Renders the organizer event management dashboard (`/organizer`).
 pub async fn dashboard(Authenticated(user): Authenticated<User>) -> laravel::Result<Response> {
-    let Some(organizer) = require_portal_organizer(&user).await? else {
+    let Some(membership) = require_portal_membership(&user).await? else {
         return Ok(Redirect::to("/organizer/apply").into_response());
     };
+    let organizer = membership.organizer;
+    let member_role = membership.role;
 
     let events = Event::query()
         .with((Event::ticket_tiers, Event::tickets))
@@ -216,6 +239,7 @@ pub async fn dashboard(Authenticated(user): Authenticated<User>) -> laravel::Res
         "Organizer/Dashboard",
         props! {
             organizer,
+            member_role,
             events,
             is_suspended,
             stats,
@@ -226,8 +250,7 @@ pub async fn dashboard(Authenticated(user): Authenticated<User>) -> laravel::Res
 
 /// Renders the event creation form for approved organizers (`/organizer/events/create`).
 pub async fn create_form(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
-    let organizer = require_owned_organizer(&user).await?;
-    laravel::abort_unless(can_create_organizer_event(&user, &organizer), 403)?;
+    let _ = require_event_creator_organizer(&user).await?;
 
     Ok(inertia::render(
         "Organizer/Events/Form",
@@ -243,8 +266,7 @@ pub async fn store(
     Authenticated(user): Authenticated<User>,
     Valid(form): Valid<EventUpsertInput>,
 ) -> laravel::Result<Redirect> {
-    let organizer = require_owned_organizer(&user).await?;
-    laravel::abort_unless(can_create_organizer_event(&user, &organizer), 403)?;
+    let (organizer, _) = require_event_creator_organizer(&user).await?;
 
     validate_event_schedule(form.start_at, form.end_at)?;
 
@@ -288,8 +310,11 @@ pub async fn store(
 
 /// Displays an organizer's event management detail page (`/organizer/events/{event}`).
 pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) -> laravel::Result<Page> {
-    let organizer = require_owned_organizer(&user).await?;
-    laravel::abort_unless(can_view_organizer_event(&user, &organizer, &event), 403)?;
+    let organizer = Organizer::find_or_fail(event.organizer_id).await?;
+    let role = resolve_user_role_for_organizer(user.id, &organizer).await?;
+    let Some(member_role) = role.filter(|r| can_view_organizer_event_with_role(*r, &organizer, &event)) else {
+        laravel::abort!(403, "Anda tidak memiliki akses ke event organizer ini.");
+    };
 
     event.load((Event::ticket_tiers, Event::orders, Event::tickets)).await?;
     let is_suspended = organizer.status == OrganizerStatus::Suspended;
@@ -299,6 +324,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) ->
         props! {
             event,
             organizer,
+            member_role,
             is_suspended,
             options => unesa_reference_options(),
         },
@@ -307,8 +333,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) ->
 
 /// Renders the event edit form (`/organizer/events/{event}/edit`).
 pub async fn edit_form(Authenticated(user): Authenticated<User>, mut event: Event) -> laravel::Result<Page> {
-    let organizer = require_owned_organizer(&user).await?;
-    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+    let _ = require_event_mutator_organizer(&user, &event).await?;
 
     event.load(Event::ticket_tiers).await?;
 
@@ -327,8 +352,7 @@ pub async fn update_event(
     mut event: Event,
     Valid(form): Valid<EventUpsertInput>,
 ) -> laravel::Result<Redirect> {
-    let organizer = require_owned_organizer(&user).await?;
-    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+    let _ = require_event_mutator_organizer(&user, &event).await?;
 
     if event.status == EventStatus::Cancelled {
         laravel::validation::invalid!(status => "Event yang sudah dibatalkan tidak dapat diubah.");
@@ -377,8 +401,7 @@ pub async fn update_event(
 
 /// Hard-deletes an unused draft event (`DELETE /organizer/events/{event}`).
 pub async fn destroy(Authenticated(user): Authenticated<User>, event: Event) -> laravel::Result<Redirect> {
-    let organizer = require_owned_organizer(&user).await?;
-    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+    let _ = require_event_mutator_organizer(&user, &event).await?;
 
     if let Err(err) = delete_event(&event).await {
         handle_lifecycle_err(err)?;
@@ -394,8 +417,7 @@ pub async fn update_status(
     event: Event,
     input: ValidRequest<EventStatusInput>,
 ) -> laravel::Result<Redirect> {
-    let organizer = require_owned_organizer(&user).await?;
-    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+    let _ = require_event_mutator_organizer(&user, &event).await?;
 
     let (form, request) = input.into_parts();
     let audit_ctx = AuditContext {
@@ -424,8 +446,7 @@ pub async fn store_tier(
     event: Event,
     Valid(form): Valid<TicketTierUpsertInput>,
 ) -> laravel::Result<Redirect> {
-    let organizer = require_owned_organizer(&user).await?;
-    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+    let _ = require_event_mutator_organizer(&user, &event).await?;
 
     if event.status == EventStatus::Cancelled {
         laravel::validation::invalid!(status => "Tidak dapat menambah tier pada event yang sudah dibatalkan.");
@@ -458,8 +479,7 @@ pub async fn update_tier(
     ticket_tier: TicketTier,
     input: ValidRequest<TicketTierUpsertInput>,
 ) -> laravel::Result<Redirect> {
-    let organizer = require_owned_organizer(&user).await?;
-    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+    let _ = require_event_mutator_organizer(&user, &event).await?;
 
     let (form, request) = input.into_parts();
     let audit_ctx = AuditContext {
@@ -498,8 +518,7 @@ pub async fn destroy_tier(
     event: Event,
     ticket_tier: TicketTier,
 ) -> laravel::Result<Redirect> {
-    let organizer = require_owned_organizer(&user).await?;
-    laravel::abort_unless(can_mutate_organizer_event(&user, &organizer, &event), 403)?;
+    let _ = require_event_mutator_organizer(&user, &event).await?;
 
     if let Err(err) = delete_ticket_tier(&event, ticket_tier.id).await {
         handle_lifecycle_err(err)?;
