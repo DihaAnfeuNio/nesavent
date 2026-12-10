@@ -3,15 +3,17 @@ import type { HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 export const alertVariants = cva(
-    'relative flex w-full items-start gap-3 rounded-xl border px-4 py-3.5 text-sm [&>svg]:mt-0.5 [&>svg]:size-5 [&>svg]:shrink-0',
+    'relative flex w-full items-start gap-3 rounded-xl border border-l-4 px-4 py-3.5 text-sm shadow-2xs [&>svg]:mt-0.5 [&>svg]:size-5 [&>svg]:shrink-0',
     {
         variants: {
             variant: {
-                default: 'border-border bg-card text-foreground',
-                info: 'border-primary/20 bg-secondary text-primary',
-                warning: 'border-amber-300 bg-amber-50 text-amber-950',
-                destructive: 'border-red-300 bg-red-50 text-red-900',
-                success: 'border-emerald-300 bg-emerald-50 text-emerald-950',
+                default: 'border-border border-l-unesa-navy bg-card text-foreground [&>svg]:text-unesa-navy',
+                info: 'border-primary/20 border-l-unesa-navy bg-secondary/75 text-unesa-navy [&>svg]:text-unesa-navy',
+                warning:
+                    'border-amber-300/90 border-l-unesa-gold bg-unesa-gold-soft/80 text-amber-950 [&>svg]:text-amber-700',
+                destructive: 'border-red-200 border-l-destructive bg-red-50/90 text-red-950 [&>svg]:text-destructive',
+                success:
+                    'border-emerald-200 border-l-emerald-600 bg-emerald-50/90 text-emerald-950 [&>svg]:text-emerald-700',
             },
         },
         defaultVariants: {

@@ -411,6 +411,7 @@ export default function Team({
             <Dialog
                 open={removeTarget !== null}
                 onOpenChange={(open) => !open && busyMemberId === null && setRemoveTarget(null)}
+                variant="destructive"
             >
                 <DialogHeader>
                     <DialogTitle>Hapus Anggota dari Tim Panitia</DialogTitle>

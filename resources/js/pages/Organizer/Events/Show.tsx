@@ -946,7 +946,7 @@ export default function Show({
                 </Card>
             </div>
 
-            <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+            <Dialog open={cancelOpen} onOpenChange={setCancelOpen} variant="destructive">
                 <DialogHeader>
                     <DialogTitle>Konfirmasi Pembatalan Event</DialogTitle>
                     <DialogDescription>

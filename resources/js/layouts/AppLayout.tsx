@@ -34,12 +34,21 @@ export function AppLayout({
 
     const [mobileOpen, setMobileOpen] = useState(false);
     const [visibleToast, setVisibleToast] = useState<string | null>(flashToast);
+    const [toastPaused, setToastPaused] = useState(false);
 
     const currentUrl = page.url;
 
     useEffect(() => {
         setVisibleToast(flashToast);
     }, [flashToast]);
+
+    useEffect(() => {
+        if (!visibleToast || toastPaused) return;
+        const timer = window.setTimeout(() => {
+            setVisibleToast(null);
+        }, 5000);
+        return () => window.clearTimeout(timer);
+    }, [visibleToast, toastPaused]);
 
     useEffect(() => {
         setMobileOpen(false);
@@ -330,20 +339,25 @@ export function AppLayout({
             </header>
 
             {visibleToast && (
-                <div className="mx-auto mt-4 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-                    <div
-                        role="status"
-                        className="flex items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-950 shadow-2xs"
-                    >
-                        <div className="flex items-center gap-2.5">
-                            <CheckCircle2 className="size-5 shrink-0 text-emerald-600" aria-hidden="true" />
-                            <span>{visibleToast}</span>
+                <div
+                    role="status"
+                    aria-live="polite"
+                    onMouseEnter={() => setToastPaused(true)}
+                    onMouseLeave={() => setToastPaused(false)}
+                    onFocus={() => setToastPaused(true)}
+                    onBlur={() => setToastPaused(false)}
+                    className="fixed right-4 bottom-4 z-50 w-[calc(100vw-2rem)] max-w-sm sm:right-6 sm:bottom-6"
+                >
+                    <div className="flex items-start justify-between gap-3 rounded-xl border border-emerald-200 border-l-4 border-l-emerald-600 bg-card px-4 py-3 text-sm font-medium text-foreground shadow-lg ring-1 ring-slate-950/5">
+                        <div className="flex items-start gap-2.5">
+                            <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-hidden="true" />
+                            <span className="leading-snug">{visibleToast}</span>
                         </div>
                         <button
                             type="button"
                             aria-label="Tutup notifikasi"
                             onClick={() => setVisibleToast(null)}
-                            className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-emerald-800 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                            className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                         >
                             <X className="size-4" aria-hidden="true" />
                         </button>

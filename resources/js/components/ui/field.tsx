@@ -1,3 +1,4 @@
+import { AlertCircle } from 'lucide-react';
 import type { HTMLAttributes, LabelHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -39,8 +40,13 @@ export function FieldDescription({ className, ...props }: HTMLAttributes<HTMLPar
 export function FieldError({ message, className }: { message?: string | null; className?: string }) {
     if (!message) return null;
     return (
-        <p role="alert" data-slot="field-error" className={cn('text-xs font-medium text-destructive', className)}>
-            {message}
+        <p
+            role="alert"
+            data-slot="field-error"
+            className={cn('inline-flex items-start gap-1.5 text-xs font-medium text-destructive', className)}
+        >
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span>{message}</span>
         </p>
     );
 }

@@ -99,6 +99,10 @@
     [role='switch']:not([aria-disabled='true']) {
         cursor: pointer;
     }
+    input[type='checkbox'],
+    input[type='radio'] {
+        accent-color: var(--unesa-navy);
+    }
     :disabled,
     [aria-disabled='true'] {
         cursor: not-allowed;

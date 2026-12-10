@@ -7,7 +7,7 @@ export function StatusBanner({ statusBanner }: { statusBanner: string | null }) 
     if (statusBanner === 'cancelled') {
         return (
             <Alert variant="destructive">
-                <Ban />
+                <Ban aria-hidden="true" />
                 <div className="flex flex-col gap-1">
                     <AlertTitle>Event Dibatalkan</AlertTitle>
                     <AlertDescription>
@@ -22,11 +22,11 @@ export function StatusBanner({ statusBanner }: { statusBanner: string | null }) 
     if (statusBanner === 'organizer_suspended') {
         return (
             <Alert variant="warning">
-                <AlertTriangle />
+                <AlertTriangle aria-hidden="true" />
                 <div className="flex flex-col gap-1">
                     <AlertTitle>Penyelenggara Sedang Ditangguhkan</AlertTitle>
                     <AlertDescription>
-                        Akun organizer sedang ditangguhkan oleh admin UNESA. Pembelian tiket baru ditutup sementara.
+                        Akun organizer sedang ditangguhkan oleh admin platform. Pembelian tiket baru ditutup sementara.
                     </AlertDescription>
                 </div>
             </Alert>
@@ -36,7 +36,7 @@ export function StatusBanner({ statusBanner }: { statusBanner: string | null }) 
     if (statusBanner === 'closed') {
         return (
             <Alert variant="info">
-                <Info />
+                <Info aria-hidden="true" />
                 <div className="flex flex-col gap-1">
                     <AlertTitle>Penjualan Tiket Ditutup</AlertTitle>
                     <AlertDescription>
@@ -51,7 +51,7 @@ export function StatusBanner({ statusBanner }: { statusBanner: string | null }) 
     if (statusBanner === 'draft') {
         return (
             <Alert variant="warning">
-                <FileEdit />
+                <FileEdit aria-hidden="true" />
                 <div className="flex flex-col gap-1">
                     <AlertTitle>Pratinjau Draf Organizer</AlertTitle>
                     <AlertDescription>

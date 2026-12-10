@@ -425,7 +425,11 @@ export default function Dashboard({
                 </Tabs>
             </div>
 
-            <Dialog open={rejectTarget !== null} onOpenChange={(open) => !open && setRejectTarget(null)}>
+            <Dialog
+                open={rejectTarget !== null}
+                onOpenChange={(open) => !open && setRejectTarget(null)}
+                variant="destructive"
+            >
                 <DialogHeader>
                     <DialogTitle>Tolak Pengajuan Organizer</DialogTitle>
                     <DialogDescription>
