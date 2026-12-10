@@ -30,18 +30,28 @@ async fn catalog_and_event_detail_render_opengraph_and_twitter_head_tags(app: Ap
         laravel::config().app.url.trim_end_matches('/')
     );
 
-    // Catalog homepage & /events have global defaults + catalog title
-    for path in ["/", "/events"] {
-        app.get(path)
-            .await
-            .assert_ok()
-            .assert_head()
-            .title("Katalog Event Kampus | Nesavent")
-            .meta("og:title", "Katalog Event Kampus | Nesavent")
-            .meta("og:type", "website")
-            .meta("og:site_name", "Nesavent")
-            .meta("twitter:card", "summary_large_image");
-    }
+    // Dedicated Beranda homepage renders Beranda title, OG defaults, and featured banner poster
+    app.get("/")
+        .await
+        .assert_ok()
+        .assert_head()
+        .title("Beranda | Nesavent")
+        .meta("og:title", "Beranda | Nesavent")
+        .meta("og:type", "website")
+        .meta("og:site_name", "Nesavent")
+        .meta("twitter:card", "summary_large_image")
+        .meta("og:image", &expected_image);
+
+    // Full catalog page (/events) renders catalog title and OpenGraph defaults
+    app.get("/events")
+        .await
+        .assert_ok()
+        .assert_head()
+        .title("Katalog Event Kampus | Nesavent")
+        .meta("og:title", "Katalog Event Kampus | Nesavent")
+        .meta("og:type", "website")
+        .meta("og:site_name", "Nesavent")
+        .meta("twitter:card", "summary_large_image");
 
     // Non-Inertia initial HTML renders server <meta> tags directly inside <head>
     let initial_response = app.get(format!("/events/{}", event.slug)).await;

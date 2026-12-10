@@ -75,8 +75,13 @@ export function AppLayout({
     const navItems: Array<{ href: string; label: string; active: boolean }> = [
         {
             href: '/',
+            label: 'Beranda',
+            active: currentUrl === '/',
+        },
+        {
+            href: '/events',
             label: 'Katalog Event',
-            active: currentUrl === '/' || currentUrl.startsWith('/events'),
+            active: currentUrl.startsWith('/events'),
         },
     ];
 
@@ -365,7 +370,16 @@ export function AppLayout({
                                         hostContext={effectiveHostContext}
                                         className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
                                     >
-                                        Semua Event
+                                        Beranda
+                                    </DomainLink>
+                                </li>
+                                <li>
+                                    <DomainLink
+                                        href="/events"
+                                        hostContext={effectiveHostContext}
+                                        className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                    >
+                                        Katalog Event
                                     </DomainLink>
                                 </li>
                                 <li>

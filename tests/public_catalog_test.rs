@@ -76,15 +76,35 @@ async fn public_catalog_lists_only_published_events_of_approved_organizers(app: 
         .create()
         .await?;
 
-    for route in ["/", "/events"] {
-        let page = app.get(route).await.assert_ok().assert_inertia();
-        assert_eq!(page.page().component, "Events/Index");
-        let slugs = catalog_slugs(&page.page().props);
-        assert_eq!(slugs, vec![published_ev.slug.clone()]);
-        page.has("events.0.organizer.name")
-            .has("options.campuses")
-            .has("filters");
-    }
+    let home_page = app.get("/").await.assert_ok().assert_inertia();
+    assert_eq!(home_page.page().component, "Home");
+    let banner_slugs: Vec<String> = home_page.page().props["featured_banners"]
+        .as_array()
+        .expect("featured_banners must be an array")
+        .iter()
+        .map(|ev| ev["slug"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(banner_slugs, vec![published_ev.slug.clone()]);
+    let recommended_slugs: Vec<String> = home_page.page().props["recommended_events"]
+        .as_array()
+        .expect("recommended_events must be an array")
+        .iter()
+        .map(|ev| ev["slug"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert_eq!(recommended_slugs, vec![published_ev.slug.clone()]);
+    home_page
+        .equals("total_published_events", 1)
+        .has("categories.5")
+        .has("campuses.4");
+
+    let catalog_page = app.get("/events").await.assert_ok().assert_inertia();
+    assert_eq!(catalog_page.page().component, "Events/Index");
+    let slugs = catalog_slugs(&catalog_page.page().props);
+    assert_eq!(slugs, vec![published_ev.slug.clone()]);
+    catalog_page
+        .has("events.0.organizer.name")
+        .has("options.campuses")
+        .has("filters");
 
     Ok(())
 }

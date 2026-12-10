@@ -196,9 +196,96 @@ fn resolve_poster_url(poster_path: &str) -> Option<String> {
     }
 }
 
-/// Renders the public UNESA event catalog on the homepage (`GET /`).
-pub async fn home(filters: Query<CatalogFilters>) -> laravel::Result<Page> {
-    index(filters).await
+/// Category summary card payload for the dedicated Beranda homepage (`GET /`).
+#[derive(Clone, Debug, Serialize)]
+pub struct HomeCategoryItem {
+    pub value: &'static str,
+    pub label: &'static str,
+    pub event_count: usize,
+}
+
+/// Campus quick-jump summary payload for the dedicated Beranda homepage (`GET /`).
+#[derive(Clone, Debug, Serialize)]
+pub struct HomeCampusItem {
+    pub value: &'static str,
+    pub label: &'static str,
+    pub event_count: usize,
+}
+
+/// Renders the dedicated ticket-portal homepage (`GET /`).
+pub async fn home() -> laravel::Result<Page> {
+    let all_published = Event::query()
+        .with((Event::organizer, Event::ticket_tiers))
+        .filter(Event::status.eq(EventStatus::Published))
+        .order_by(Event::start_at.asc())
+        .order_by(Event::id.desc())
+        .get()
+        .await?;
+
+    let approved_events: Vec<&Event> = all_published
+        .iter()
+        .filter(|ev| ev.organizer.status == OrganizerStatus::Approved)
+        .collect();
+
+    let cards: Vec<PublicEventCard> = approved_events.iter().map(|ev| to_public_event_card(ev)).collect();
+    let total_published_events = cards.len();
+
+    let categories: Vec<HomeCategoryItem> = EventCategory::ALL
+        .iter()
+        .map(|&cat| HomeCategoryItem {
+            value: cat.as_str(),
+            label: cat.label(),
+            event_count: cards.iter().filter(|card| card.category == cat).count(),
+        })
+        .collect();
+
+    let campuses: Vec<HomeCampusItem> = CampusLocation::ALL
+        .iter()
+        .map(|&campus| HomeCampusItem {
+            value: campus.as_str(),
+            label: campus.label(),
+            event_count: cards.iter().filter(|card| card.campus_location == campus).count(),
+        })
+        .collect();
+
+    let mut banner_candidates = cards.clone();
+    banner_candidates.sort_by_key(|card| {
+        let has_poster = card.poster_path.as_deref().is_some_and(|path| !path.trim().is_empty());
+        (!has_poster, card.start_at, std::cmp::Reverse(card.id))
+    });
+    let featured_banners: Vec<PublicEventCard> = banner_candidates.into_iter().take(4).collect();
+
+    let mut recommendation_candidates = cards.clone();
+    recommendation_candidates.sort_by_key(|card| {
+        let has_quota = card.available_quota > 0;
+        (!has_quota, card.start_at, std::cmp::Reverse(card.id))
+    });
+    let recommended_events: Vec<PublicEventCard> = recommendation_candidates.into_iter().take(6).collect();
+
+    let free_events: Vec<PublicEventCard> = cards.into_iter().filter(|card| card.has_free_tier).take(3).collect();
+
+    let mut head_meta = Head::new()
+        .title("Beranda")
+        .description("Temukan banner acara terbaru, pilih kategori kegiatan, dan pesan e-tiket event mahasiswa lintas kampus UNESA di Nesavent.")
+        .og_type(OgType::Website);
+    if let Some(first_banner) = featured_banners.first()
+        && let Some(poster_url) = first_banner.poster_path.as_deref().and_then(resolve_poster_url)
+    {
+        head_meta = head_meta.og_image(OgImage::new(poster_url).alt(&first_banner.title));
+    }
+    head::merge(head_meta);
+
+    Ok(inertia::render(
+        "Home",
+        props! {
+            featured_banners,
+            recommended_events,
+            free_events,
+            categories,
+            campuses,
+            total_published_events,
+        },
+    ))
 }
 
 /// Renders the public UNESA event catalog (`GET /events`).
