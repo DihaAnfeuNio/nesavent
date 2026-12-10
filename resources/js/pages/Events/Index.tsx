@@ -393,6 +393,15 @@ export default function Index({
                                     ))}
                                 </Select>
                             </div>
+
+                            <Button
+                                type="button"
+                                variant="default"
+                                onClick={() => setShowMobileFilters(false)}
+                                className="h-11 w-full lg:hidden"
+                            >
+                                Tampilkan {events.length} Event
+                            </Button>
                         </div>
                     </aside>
 

@@ -164,7 +164,7 @@ export function AppLayout({
                             </div>
                         </DomainLink>
 
-                        <nav aria-label="Navigasi utama" className="hidden h-16 items-center gap-1 md:flex">
+                        <nav aria-label="Navigasi utama" className="hidden h-16 items-center gap-1 lg:flex">
                             {navItems.map((item) => (
                                 <DomainLink
                                     key={item.href}
@@ -183,7 +183,7 @@ export function AppLayout({
                         </nav>
                     </div>
 
-                    <div className="hidden items-center gap-2 md:flex">
+                    <div className="hidden items-center gap-2 lg:flex">
                         {user ? (
                             <>
                                 <Link
@@ -240,7 +240,7 @@ export function AppLayout({
                         aria-expanded={mobileOpen}
                         aria-controls="mobile-nav-panel"
                         onClick={() => setMobileOpen((prev) => !prev)}
-                        className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary md:hidden"
+                        className="inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:hidden"
                     >
                         {mobileOpen ? (
                             <X className="size-4" aria-hidden="true" />
@@ -252,7 +252,7 @@ export function AppLayout({
                 </div>
 
                 {mobileOpen && (
-                    <div id="mobile-nav-panel" className="border-t border-border bg-card px-4 py-4 shadow-sm md:hidden">
+                    <div id="mobile-nav-panel" className="border-t border-border bg-card px-4 py-4 shadow-sm lg:hidden">
                         <nav aria-label="Navigasi seluler">
                             <ul className="flex flex-col gap-1">
                                 {navItems.map((item) => (

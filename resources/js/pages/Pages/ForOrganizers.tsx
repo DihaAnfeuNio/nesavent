@@ -2,7 +2,6 @@ import { Link, usePage } from '@inertiajs/react';
 import { ArrowRight, Award, QrCode, Ticket, Users } from 'lucide-react';
 import { DomainLink } from '@/components/DomainLink';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { AppLayout } from '@/layouts/AppLayout';
 import type { SharedPageProps } from '@/types/nesavent';
 
@@ -33,18 +32,18 @@ const FEATURES = [
 
 const STEPS = [
     {
-        step: '1',
-        title: 'Masuk dengan Google',
+        step: '01',
+        title: 'Masuk Google',
         description: 'Gunakan akun Google pribadi atau akun kampus @mhs.unesa.ac.id.',
     },
     {
-        step: '2',
-        title: 'Ajukan Profil Organisasi',
+        step: '02',
+        title: 'Ajukan Organisasi',
         description: 'Lengkapi data UKM, BEM, HIMA, fakultas, atau komunitas dan tunggu tinjauan admin.',
     },
     {
-        step: '3',
-        title: 'Terbitkan Event & Pindai Tiket',
+        step: '03',
+        title: 'Terbitkan Event',
         description: 'Buat agenda, pasang poster, buka penjualan tiket, dan kelola kehadiran peserta.',
     },
 ];
@@ -66,19 +65,19 @@ export default function ForOrganizers() {
     return (
         <AppLayout title="Untuk Panitia & Penyelenggara">
             <div className="flex flex-col gap-10 py-2">
-                <section className="overflow-hidden rounded-2xl border border-border bg-unesa-navy px-6 py-10 text-white sm:px-10 sm:py-12">
-                    <div className="max-w-2xl">
-                        <p className="text-xs font-bold tracking-wider text-unesa-gold uppercase">
-                            Untuk Panitia &amp; Organisasi Mahasiswa
+                <section className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
+                    <div className="flex flex-col items-start gap-4 lg:col-span-7">
+                        <p className="text-xs font-bold tracking-wider text-unesa-navy uppercase">
+                            Untuk Panitia Kampus
                         </p>
-                        <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-4xl">
+                        <h1 className="text-3xl leading-tight font-extrabold tracking-tight text-unesa-navy sm:text-4xl">
                             Kelola Agenda dan Tiket Kampus dalam Satu Alur
                         </h1>
-                        <p className="mt-3 text-sm leading-relaxed text-slate-200 sm:text-base">
+                        <p className="max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
                             Dirancang untuk UKM, BEM, HIMA, himpunan prodi, dan komunitas di lingkungan UNESA, mulai
                             dari publikasi acara hingga check-in peserta di lokasi.
                         </p>
-                        <div className="mt-6 flex flex-wrap items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
                             {isPortalOrganizer ? (
                                 <DomainLink
                                     href={ctaHref}
@@ -96,64 +95,61 @@ export default function ForOrganizers() {
                                     <ArrowRight className="size-4" aria-hidden="true" />
                                 </Link>
                             )}
-                            <Link
-                                href="/organizers"
-                                className="inline-flex min-h-11 items-center rounded-lg border border-white/25 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/10"
-                            >
+                            <Link href="/organizers" className={buttonVariants({ variant: 'outline', size: 'lg' })}>
                                 Lihat Penyelenggara Aktif
                             </Link>
                         </div>
                     </div>
+
+                    <aside
+                        aria-label="Langkah mulai menjadi organizer"
+                        className="rounded-2xl bg-unesa-navy p-6 text-white lg:col-span-5"
+                    >
+                        <div className="mb-3 h-1 w-12 rounded-xs bg-unesa-gold" aria-hidden="true" />
+                        <h2 className="text-base font-extrabold tracking-tight">Alur Mulai Cepat</h2>
+                        <ol className="mt-4 divide-y divide-white/10">
+                            {STEPS.map((item) => (
+                                <li key={item.step} className="flex items-start gap-3.5 py-3.5 first:pt-0 last:pb-0">
+                                    <span className="font-mono text-xs font-bold text-unesa-gold">{item.step}</span>
+                                    <div>
+                                        <p className="text-sm font-bold text-white">{item.title}</p>
+                                        <p className="mt-0.5 text-xs leading-relaxed text-slate-300">
+                                            {item.description}
+                                        </p>
+                                    </div>
+                                </li>
+                            ))}
+                        </ol>
+                    </aside>
                 </section>
 
-                <section
-                    aria-label="Fitur utama penyelenggara"
-                    className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
-                >
-                    {FEATURES.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                            <Card key={item.title} className="border-border/90">
-                                <CardHeader className="gap-3 pb-2">
-                                    <span className="flex size-10 items-center justify-center rounded-lg bg-secondary text-unesa-navy">
+                <section aria-label="Fitur utama penyelenggara" className="flex flex-col gap-4">
+                    <h2 className="text-lg font-extrabold tracking-tight text-foreground">Fitur Panitia</h2>
+                    <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2">
+                        {FEATURES.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                                <div key={item.title} className="flex items-start gap-4 bg-card p-6">
+                                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-secondary text-unesa-navy">
                                         <Icon className="size-5" aria-hidden="true" />
                                     </span>
-                                    <CardTitle className="text-base">{item.title}</CardTitle>
-                                </CardHeader>
-                                <CardContent className="text-sm leading-relaxed text-muted-foreground">
-                                    {item.description}
-                                </CardContent>
-                            </Card>
-                        );
-                    })}
+                                    <div>
+                                        <h3 className="text-sm font-bold text-foreground">{item.title}</h3>
+                                        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                                            {item.description}
+                                        </p>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
                 </section>
 
-                <section
-                    aria-label="Langkah mulai menjadi organizer"
-                    className="rounded-2xl border border-border bg-card p-6 sm:p-8"
-                >
-                    <h2 className="text-lg font-extrabold tracking-tight text-unesa-navy">Cara Mulai</h2>
-                    <div className="mt-5 grid grid-cols-1 gap-6 md:grid-cols-3">
-                        {STEPS.map((item) => (
-                            <div key={item.step} className="flex items-start gap-3">
-                                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-unesa-navy text-xs font-extrabold text-white">
-                                    {item.step}
-                                </span>
-                                <div>
-                                    <h3 className="text-sm font-bold text-foreground">{item.title}</h3>
-                                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                                        {item.description}
-                                    </p>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                    <div className="mt-6 border-t border-border pt-5">
-                        <Link href="/bantuan" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-                            Baca FAQ Penyelenggara
-                        </Link>
-                    </div>
-                </section>
+                <div className="flex items-center justify-between border-t border-border/80 pt-5">
+                    <Link href="/bantuan" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                        Baca FAQ Penyelenggara
+                    </Link>
+                </div>
             </div>
         </AppLayout>
     );

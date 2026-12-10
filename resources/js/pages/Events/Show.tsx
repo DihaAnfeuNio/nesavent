@@ -1,15 +1,13 @@
 import { Link } from '@inertiajs/react';
-import { ArrowLeft, Building2, CalendarDays, CalendarPlus, MapPin, Tag, Users } from 'lucide-react';
+import { ArrowLeft, Building2, CalendarDays, CalendarPlus, Check, MapPin, Share2, Tag, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { AudienceBadge, CampusBadge, FacultyBadge } from '@/components/unesa/CampusBadge';
 import { CheckoutDrawer } from '@/components/unesa/CheckoutDrawer';
 import { StatusBanner } from '@/components/unesa/StatusBanner';
 import { AppLayout } from '@/layouts/AppLayout';
-import { CATEGORY_LABELS, ORG_TYPE_LABELS, formatDateRangeId, posterUrl } from '@/lib/format';
+import { CAMPUS_SHORT_LABELS, CATEGORY_LABELS, ORG_TYPE_LABELS, formatDateRangeId, posterUrl } from '@/lib/format';
 import { subscribePublicChannel } from '@/lib/reverbClient';
 import type { PublicEventDetail, PublicOrganizerSummary, PublicTier, TierQuotaUpdatedPayload } from '@/types/nesavent';
 
@@ -33,6 +31,7 @@ export default function Show({
     server_now_ts?: number;
 }) {
     const [tiers, setTiers] = useState<PublicTier[]>(initialTiers);
+    const [copied, setCopied] = useState(false);
 
     useEffect(() => {
         setTiers(initialTiers);
@@ -49,25 +48,67 @@ export default function Show({
         });
     }, [event.id]);
 
+    const handleShare = async () => {
+        if (typeof window === 'undefined') return;
+        const shareUrl = window.location.href;
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(shareUrl);
+                setCopied(true);
+                window.setTimeout(() => setCopied(false), 2000);
+                return;
+            }
+        } catch {
+            // Fall through to execCommand fallback
+        }
+        const textarea = document.createElement('textarea');
+        textarea.value = shareUrl;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'absolute';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2000);
+    };
+
     const imgUrl = posterUrl(event.poster_path);
     const canExportCalendar = event.status === 'published' || event.status === 'closed';
 
     return (
         <AppLayout title={event.title}>
             <div className="flex flex-col gap-6">
-                <div>
+                <div className="flex items-center justify-between gap-4">
                     <Link
-                        href="/"
-                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline"
+                        href="/events"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-0"
                     >
-                        <ArrowLeft className="size-4" />
-                        Kembali ke Katalog Event
+                        <ArrowLeft className="size-4" aria-hidden="true" />
+                        Katalog Event
                     </Link>
+
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleShare}
+                        aria-live="polite"
+                        className="min-h-10 gap-1.5 px-3"
+                    >
+                        {copied ? (
+                            <Check className="size-4 text-emerald-700" aria-hidden="true" />
+                        ) : (
+                            <Share2 className="size-4" aria-hidden="true" />
+                        )}
+                        <span>{copied ? 'Tautan disalin' : 'Bagikan'}</span>
+                    </Button>
                 </div>
 
                 <StatusBanner statusBanner={status_banner} />
 
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+                <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
                     <div className="flex flex-col gap-6 lg:col-span-7">
                         <div className="aspect-[16/10] w-full overflow-hidden rounded-2xl border border-border bg-unesa-navy shadow-xs">
                             {imgUrl ? (
@@ -80,16 +121,20 @@ export default function Show({
                                     className="size-full object-cover"
                                 />
                             ) : (
-                                <div className="flex size-full flex-col justify-between bg-gradient-to-br from-unesa-navy via-unesa-navy to-unesa-navy-deep p-6 text-white sm:p-8">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="relative flex size-full flex-col justify-between overflow-hidden bg-unesa-navy p-6 text-white sm:p-8">
+                                    <div
+                                        className="absolute -right-12 -bottom-12 size-64 rounded-full border border-white/10"
+                                        aria-hidden="true"
+                                    />
+                                    <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
                                         <span className="rounded-md border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-bold tracking-wide uppercase">
                                             {CATEGORY_LABELS[event.category] ?? event.category}
                                         </span>
-                                        <span className="text-xs font-semibold text-amber-300">
-                                            Universitas Negeri Surabaya
+                                        <span className="text-xs font-bold tracking-wider text-amber-300 uppercase">
+                                            {CAMPUS_SHORT_LABELS[event.campus_location] ?? event.campus_location}
                                         </span>
                                     </div>
-                                    <div className="mt-6">
+                                    <div className="relative z-10 mt-6">
                                         <div className="mb-3 h-1 w-14 rounded-xs bg-unesa-gold" aria-hidden="true" />
                                         <p className="text-xs font-semibold text-amber-300">{organizer.name}</p>
                                         <p className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
@@ -100,9 +145,9 @@ export default function Show({
                             )}
                         </div>
 
-                        <Card>
-                            <CardHeader>
-                                <div className="mb-2 flex flex-wrap gap-2">
+                        <div className="flex flex-col gap-6">
+                            <header className="flex flex-col gap-3">
+                                <div className="flex flex-wrap gap-2">
                                     <CampusBadge campus={event.campus_location} />
                                     <FacultyBadge faculty={event.faculty} />
                                     <AudienceBadge audience={event.audience_type} />
@@ -111,84 +156,80 @@ export default function Show({
                                         {CATEGORY_LABELS[event.category] ?? event.category}
                                     </Badge>
                                 </div>
-                                <h1 className="text-2xl leading-tight font-bold tracking-tight text-foreground sm:text-3xl">
+                                <h1 className="text-2xl leading-tight font-extrabold tracking-tight text-foreground sm:text-3xl">
                                     {event.title}
                                 </h1>
-                                <p className="mt-1 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                                <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
                                     {event.summary}
                                 </p>
-                            </CardHeader>
+                            </header>
 
-                            <CardContent className="flex flex-col gap-5">
-                                <Separator />
-
-                                <div className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-muted/40 p-4 sm:grid-cols-2">
-                                    <div className="flex items-start gap-2.5">
-                                        <CalendarDays className="mt-0.5 size-4 shrink-0 text-primary" />
-                                        <div className="flex flex-col items-start gap-2">
-                                            <div>
-                                                <p className="text-xs font-semibold text-muted-foreground uppercase">
-                                                    Waktu Pelaksanaan
-                                                </p>
-                                                <p className="mt-0.5 text-sm font-semibold text-foreground">
-                                                    {formatDateRangeId(event.start_at, event.end_at)}
-                                                </p>
-                                            </div>
-                                            {canExportCalendar && (
-                                                <a
-                                                    href={`/events/${event.slug}/calendar.ics`}
-                                                    download={`${event.slug}.ics`}
-                                                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                                                >
-                                                    <CalendarPlus data-icon="inline-start" aria-hidden="true" />
-                                                    Simpan ke Kalender (.ics)
-                                                </a>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    <div className="flex items-start gap-2.5">
-                                        <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
+                            <div className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-card p-5 sm:grid-cols-2">
+                                <div className="flex items-start gap-2.5">
+                                    <CalendarDays className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                                    <div className="flex flex-col items-start gap-2">
                                         <div>
                                             <p className="text-xs font-semibold text-muted-foreground uppercase">
-                                                Lokasi / Ruangan
+                                                Waktu Pelaksanaan
                                             </p>
                                             <p className="mt-0.5 text-sm font-semibold text-foreground">
-                                                {event.venue_name}
+                                                {formatDateRangeId(event.start_at, event.end_at)}
                                             </p>
                                         </div>
-                                    </div>
-
-                                    <div className="flex items-start gap-2.5 sm:col-span-2">
-                                        <Building2 className="mt-0.5 size-4 shrink-0 text-primary" />
-                                        <div>
-                                            <p className="text-xs font-semibold text-muted-foreground uppercase">
-                                                Penyelenggara Terverifikasi
-                                            </p>
-                                            <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                                                <Link
-                                                    href={`/organizers/${organizer.slug}`}
-                                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-bold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-0"
-                                                >
-                                                    <Users className="size-3.5 text-primary" aria-hidden="true" />
-                                                    {organizer.name}
-                                                </Link>
-                                                <Badge variant="secondary">
-                                                    {ORG_TYPE_LABELS[organizer.org_type] ?? organizer.org_type}
-                                                </Badge>
-                                            </div>
-                                        </div>
+                                        {canExportCalendar && (
+                                            <a
+                                                href={`/events/${event.slug}/calendar.ics`}
+                                                download={`${event.slug}.ics`}
+                                                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                            >
+                                                <CalendarPlus data-icon="inline-start" aria-hidden="true" />
+                                                Simpan ke Kalender (.ics)
+                                            </a>
+                                        )}
                                     </div>
                                 </div>
 
-                                <div className="flex flex-col gap-2">
-                                    <h2 className="text-base font-bold text-foreground">Tentang Acara Ini</h2>
-                                    <p className="whitespace-pre-line text-sm leading-relaxed text-foreground/90">
-                                        {event.description}
-                                    </p>
+                                <div className="flex items-start gap-2.5">
+                                    <MapPin className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                                    <div>
+                                        <p className="text-xs font-semibold text-muted-foreground uppercase">
+                                            Lokasi / Ruangan
+                                        </p>
+                                        <p className="mt-0.5 text-sm font-semibold text-foreground">
+                                            {event.venue_name}
+                                        </p>
+                                    </div>
                                 </div>
-                            </CardContent>
-                        </Card>
+
+                                <div className="flex items-start gap-2.5 border-t border-border/70 pt-4 sm:col-span-2">
+                                    <Building2 className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                                    <div>
+                                        <p className="text-xs font-semibold text-muted-foreground uppercase">
+                                            Penyelenggara
+                                        </p>
+                                        <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                                            <Link
+                                                href={`/organizers/${organizer.slug}`}
+                                                className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-bold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-0"
+                                            >
+                                                <Users className="size-3.5 text-primary" aria-hidden="true" />
+                                                {organizer.name}
+                                            </Link>
+                                            <Badge variant="secondary">
+                                                {ORG_TYPE_LABELS[organizer.org_type] ?? organizer.org_type}
+                                            </Badge>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <section className="flex flex-col gap-2.5 border-t border-border/80 pt-5">
+                                <h2 className="text-base font-extrabold text-foreground">Tentang Acara</h2>
+                                <p className="whitespace-pre-line text-sm leading-relaxed text-foreground/90">
+                                    {event.description}
+                                </p>
+                            </section>
+                        </div>
                     </div>
 
                     <div className="lg:col-span-5">

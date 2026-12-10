@@ -108,7 +108,7 @@ export default function Login({
                 <main className="mx-auto my-auto flex w-full max-w-sm flex-col gap-6 py-8">
                     <div className="space-y-1.5">
                         <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">Masuk</h1>
-                        <p className="text-sm text-muted-foreground">Masuk dengan akun Google kamu.</p>
+                        <p className="text-sm text-muted-foreground">Masuk dengan akun Google Anda.</p>
                     </div>
 
                     {status && (

@@ -159,7 +159,7 @@ export default function Show({
                                     {organizer.name} belum memiliki jadwal kegiatan aktif yang sedang dibuka saat ini.
                                 </p>
                             </div>
-                            <Link href="/" className={buttonVariants({ variant: 'outline' })}>
+                            <Link href="/events" className={buttonVariants({ variant: 'outline' })}>
                                 Jelajahi Katalog Event
                             </Link>
                         </div>

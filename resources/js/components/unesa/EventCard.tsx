@@ -1,20 +1,18 @@
 import { Link } from '@inertiajs/react';
-import { ArrowRight, Gamepad2, Music, Palette, Presentation, Trophy, Users } from 'lucide-react';
+import { Gamepad2, Music, Palette, Presentation, Trophy, Users } from 'lucide-react';
 import type { ComponentType } from 'react';
-import {
-    CAMPUS_SHORT_LABELS,
-    CATEGORY_LABELS,
-    formatCompactDateTimeId,
-    formatRupiah,
-    getEventDateParts,
-    posterUrl,
-} from '@/lib/format';
+import { CAMPUS_SHORT_LABELS, formatCompactDateTimeId, formatRupiah, getEventDateParts, posterUrl } from '@/lib/format';
 import type { EventCategory, PublicEventCard } from '@/types/nesavent';
 
 function formatPriceLabel(minPriceIdr: number | null): string {
     if (minPriceIdr === null) return 'Cek tiket';
     if (minPriceIdr === 0) return 'Gratis';
     return `Mulai ${formatRupiah(minPriceIdr)}`;
+}
+
+function formatTitleCaseMonth(month: string): string {
+    if (!month) return month;
+    return month.charAt(0).toUpperCase() + month.slice(1).toLowerCase();
 }
 
 function getSpecialTag(event: PublicEventCard): { label: string; className: string } | null {
@@ -54,34 +52,20 @@ const POSTER_ICON_BY_CATEGORY: Record<EventCategory, ComponentType<{ className?:
     organisasi_pelatihan: Users,
 };
 
-function EventPoster({
-    event,
-    priority = false,
-    featured = false,
-}: {
-    event: PublicEventCard;
-    priority?: boolean;
-    featured?: boolean;
-}) {
+function EventPoster({ event, priority = false }: { event: PublicEventCard; priority?: boolean }) {
     const imgUrl = posterUrl(event.poster_path);
     const dateParts = getEventDateParts(event.start_at);
     const surfaceClass = POSTER_SURFACE_BY_CATEGORY[event.category] ?? 'bg-unesa-navy';
     const CategoryIcon = POSTER_ICON_BY_CATEGORY[event.category] ?? Presentation;
 
     return (
-        <div
-            className={
-                featured
-                    ? 'relative aspect-[16/10] w-full overflow-hidden bg-unesa-navy lg:aspect-auto lg:h-full lg:min-h-[280px]'
-                    : 'relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-unesa-navy ring-1 ring-border/70'
-            }
-        >
+        <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-unesa-navy ring-1 ring-border/70">
             {imgUrl ? (
                 <img
                     src={imgUrl}
                     alt={`Poster ${event.title}`}
-                    width={featured ? 800 : 640}
-                    height={featured ? 500 : 400}
+                    width={640}
+                    height={400}
                     className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     loading={priority ? 'eager' : 'lazy'}
                     fetchPriority={priority ? 'high' : undefined}
@@ -132,7 +116,9 @@ export function EventCard({
     const specialTag = getSpecialTag(event);
     const dateParts = getEventDateParts(event.start_at);
     const HeadingTag = headingLevel;
-    const shortDate = dateParts ? `${dateParts.day} ${dateParts.month}` : formatCompactDateTimeId(event.start_at);
+    const shortDate = dateParts
+        ? `${dateParts.day} ${formatTitleCaseMonth(dateParts.month)}`
+        : formatCompactDateTimeId(event.start_at);
 
     return (
         <article className="group relative flex h-full flex-col rounded-xl">
@@ -159,56 +145,6 @@ export function EventCard({
                             {specialTag.label}
                         </span>
                     )}
-                </div>
-            </div>
-        </article>
-    );
-}
-
-export function FeaturedEventCard({ event }: { event: PublicEventCard }) {
-    const priceLabel = formatPriceLabel(event.min_price_idr);
-    const specialTag = getSpecialTag(event);
-    const dateParts = getEventDateParts(event.start_at);
-    const shortDate = dateParts ? `${dateParts.day} ${dateParts.month}` : formatCompactDateTimeId(event.start_at);
-
-    return (
-        <article className="group relative grid grid-cols-1 overflow-hidden rounded-2xl border border-border bg-card shadow-2xs transition-[border-color,box-shadow] duration-200 hover:border-primary/40 hover:shadow-sm lg:grid-cols-12">
-            <div className="lg:col-span-6 xl:col-span-7">
-                <EventPoster event={event} priority featured />
-            </div>
-
-            <div className="flex flex-col justify-between gap-5 p-5 sm:p-7 lg:col-span-6 xl:col-span-5">
-                <div className="space-y-2.5">
-                    <span className="inline-block text-xs font-bold tracking-wider text-unesa-navy uppercase">
-                        {CATEGORY_LABELS[event.category] ?? event.category} ·{' '}
-                        {CAMPUS_SHORT_LABELS[event.campus_location]}
-                    </span>
-
-                    <h2 className="line-clamp-2 text-xl leading-snug font-extrabold tracking-tight text-foreground transition-colors group-hover:text-primary sm:text-2xl">
-                        <Link
-                            href={`/events/${event.slug}`}
-                            className="rounded-sm after:absolute after:inset-0 after:z-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
-                        >
-                            {event.title}
-                        </Link>
-                    </h2>
-
-                    <p className="text-sm font-medium text-muted-foreground tabular-nums">{shortDate}</p>
-                </div>
-
-                <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
-                    <div className="flex items-center gap-2.5">
-                        <span className="text-base font-extrabold text-unesa-navy tabular-nums">{priceLabel}</span>
-                        {specialTag && (
-                            <span className={`text-xs font-bold tabular-nums ${specialTag.className}`}>
-                                {specialTag.label}
-                            </span>
-                        )}
-                    </div>
-                    <span className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-unesa-gold px-4 text-sm font-semibold text-slate-950 transition-colors group-hover:bg-amber-500">
-                        Tiket
-                        <ArrowRight className="size-4" aria-hidden="true" />
-                    </span>
                 </div>
             </div>
         </article>

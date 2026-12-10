@@ -291,14 +291,19 @@ export default function Home({
                                 <Link
                                     key={cat.value}
                                     href={`/events?category=${cat.value}`}
-                                    className="group flex min-h-24 flex-col items-center gap-2.5 rounded-xl px-2 py-2 text-center transition-colors hover:bg-secondary/50 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                    className="group flex min-h-24 flex-col items-center gap-2 rounded-xl px-2 py-2 text-center transition-colors hover:bg-secondary/50 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                                 >
-                                    <span className="flex size-14 items-center justify-center rounded-2xl bg-secondary text-unesa-navy transition-colors group-hover:bg-unesa-navy group-hover:text-white sm:size-16">
+                                    <span className="flex size-14 items-center justify-center rounded-2xl border border-border/70 bg-secondary text-unesa-navy transition-colors group-hover:border-unesa-navy group-hover:bg-unesa-navy group-hover:text-white sm:size-16">
                                         <Icon className="size-6" aria-hidden={true} />
                                     </span>
                                     <span className="text-xs leading-snug font-semibold text-foreground sm:text-[13px]">
                                         {label}
                                     </span>
+                                    {cat.event_count > 0 && (
+                                        <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                                            {cat.event_count} event
+                                        </span>
+                                    )}
                                 </Link>
                             );
                         })}

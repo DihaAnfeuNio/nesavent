@@ -22,7 +22,7 @@ export default function Index({
                         <p className="text-xs font-semibold tracking-wider text-primary uppercase">Dompet E-Tiket</p>
                         <h1 className="text-2xl font-extrabold tracking-tight text-foreground">Tiket Saya</h1>
                     </div>
-                    <Link href="/" className={buttonVariants({ variant: 'outline' })}>
+                    <Link href="/events" className={buttonVariants({ variant: 'outline' })}>
                         <Compass className="size-4" />
                         Jelajahi Event Lainnya
                     </Link>
@@ -78,8 +78,8 @@ export default function Index({
                                     atau pembayaran Anda selesai.
                                 </p>
                             </div>
-                            <Link href="/" className={buttonVariants({ variant: 'default' })}>
-                                Lihat Katalog Event UNESA
+                            <Link href="/events" className={buttonVariants({ variant: 'default' })}>
+                                Lihat Katalog Event
                             </Link>
                         </div>
                     ) : (

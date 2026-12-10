@@ -219,27 +219,29 @@ export default function Calendar({
                                         isSelected ? 'bg-secondary/50' : 'bg-card'
                                     }`}
                                 >
-                                    <div className="flex items-center justify-between">
-                                        <button
-                                            type="button"
-                                            onClick={() => setSelectedDate(isSelected ? null : iso)}
-                                            aria-pressed={isSelected}
-                                            className={`inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-xs font-bold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary ${
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedDate(isSelected ? null : iso)}
+                                        aria-pressed={isSelected}
+                                        className="flex min-h-9 w-full cursor-pointer items-center justify-between rounded-md px-1 transition-colors hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                                    >
+                                        <span
+                                            className={`inline-flex size-7 items-center justify-center rounded-full text-xs font-bold tabular-nums transition-colors ${
                                                 isToday
                                                     ? 'bg-unesa-gold text-slate-950'
                                                     : isSelected
                                                       ? 'bg-unesa-navy text-white'
-                                                      : 'text-foreground hover:bg-muted'
+                                                      : 'text-foreground'
                                             }`}
                                         >
                                             {day}
-                                        </button>
+                                        </span>
                                         {dayEvents.length > 0 && (
                                             <span className="text-[11px] font-semibold text-muted-foreground tabular-nums">
                                                 {dayEvents.length}
                                             </span>
                                         )}
-                                    </div>
+                                    </button>
 
                                     <div className="flex flex-col gap-1">
                                         {dayEvents.slice(0, 2).map((ev) => (
