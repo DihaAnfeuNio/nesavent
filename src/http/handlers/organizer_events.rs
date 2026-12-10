@@ -1,4 +1,4 @@
-use laravel::http::{Response, StatusCode, UploadedFile, header};
+use laravel::http::{Query, Response, StatusCode, UploadedFile, header};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -13,14 +13,16 @@ use crate::domain::unesa::{
 };
 use crate::models::{Event, Organizer, TicketTier, User};
 use crate::policies::{
-    OrganizerMembership, can_create_organizer_event_with_role, can_mutate_organizer_event_with_role,
-    can_view_organizer_event_with_role, resolve_user_organizer_membership, resolve_user_role_for_organizer,
+    OrganizerMembership, can_create_organizer_event_with_role, can_export_organizer_attendees_with_role,
+    can_mutate_organizer_event_with_role, can_view_organizer_event_with_role, resolve_user_organizer_membership,
+    resolve_user_role_for_organizer,
 };
 use crate::services::audit::AuditContext;
 use crate::services::event_lifecycle::{
     LifecycleError, UpdateTierParams, UploadError, delete_event, delete_ticket_tier, is_safe_poster_filename,
     poster_content_type, transition_event_status, update_ticket_tier, validate_and_store_poster,
 };
+use crate::services::exports::build_attendees_csv;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -62,6 +64,16 @@ pub struct EventUpsertInput {
     #[validate(required.message("Waktu selesai acara wajib diisi."))]
     pub end_at: Timestamp,
     pub poster: Option<UploadedFile>,
+    #[serde(default)]
+    pub certificate_enabled: bool,
+    #[validate(max_length(180).message("Judul khusus e-sertifikat maksimal 180 karakter."))]
+    pub certificate_title_override: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+#[laravel::query]
+pub struct AttendeeExportQuery {
+    pub format: Option<String>,
 }
 
 #[laravel::input]
@@ -240,6 +252,10 @@ fn handle_upload_err(err: UploadError) -> laravel::Result<()> {
     }
 }
 
+fn normalize_optional_text(raw: Option<String>) -> Option<String> {
+    raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
 fn validate_event_schedule(start_at: Timestamp, end_at: Timestamp) -> laravel::Result<()> {
     if end_at <= start_at {
         laravel::validation::invalid!(end_at => "Waktu selesai harus setelah waktu mulai acara.");
@@ -327,6 +343,7 @@ pub async fn store(
     };
 
     let slug = generate_unique_event_slug(&form.title, None).await?;
+    let certificate_title_override = normalize_optional_text(form.certificate_title_override);
 
     let event = create!(Event {
         organizer_id: organizer.id,
@@ -343,6 +360,8 @@ pub async fn store(
         start_at: form.start_at,
         end_at: form.end_at,
         status: EventStatus::Draft,
+        certificate_enabled: form.certificate_enabled,
+        certificate_title_override,
     })
     .await?;
 
@@ -423,6 +442,8 @@ pub async fn update_event(
         None
     };
 
+    let certificate_title_override = normalize_optional_text(form.certificate_title_override);
+
     update!(event {
         title: form.title,
         summary: form.summary,
@@ -435,6 +456,8 @@ pub async fn update_event(
         audience_type: form.audience_type,
         start_at: form.start_at,
         end_at: form.end_at,
+        certificate_enabled: form.certificate_enabled,
+        certificate_title_override,
     })
     .await?;
 
@@ -581,6 +604,54 @@ pub async fn destroy_tier(
 
     inertia::flash("toast", "Tier tiket berhasil dihapus.")?;
     Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
+}
+
+/// Exports event attendees as an Excel-compatible UTF-8 BOM CSV (`GET /organizer/events/{event}/attendees/export`).
+pub async fn export_attendees(
+    Authenticated(user): Authenticated<User>,
+    mut event: Event,
+    Query(query): Query<AttendeeExportQuery>,
+) -> laravel::Result<Response> {
+    event.load(Event::organizer).await?;
+    let org: &Organizer = &event.organizer;
+    let role = resolve_user_role_for_organizer(user.id, org).await?;
+    laravel::abort_unless(
+        role.is_some_and(|r| can_export_organizer_attendees_with_role(r, org, &event)),
+        403,
+    )?;
+
+    let _requested_format = query
+        .format
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("csv");
+
+    let csv = build_attendees_csv(event.id).await?;
+    let safe_slug: String = event
+        .slug
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let filename = if safe_slug.is_empty() {
+        "event".to_string()
+    } else {
+        safe_slug
+    };
+
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"peserta-{filename}.csv\""),
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+        csv,
+    )
+        .into_response())
 }
 
 /// Safely serves uploaded event posters from the `public` storage disk (`/storage/posters/{filename}`).

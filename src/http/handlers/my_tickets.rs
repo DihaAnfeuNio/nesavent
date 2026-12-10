@@ -19,6 +19,7 @@ pub struct MyTicketEventSummary {
     pub start_at: Timestamp,
     pub end_at: Timestamp,
     pub status: EventStatus,
+    pub certificate_enabled: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -34,6 +35,9 @@ pub struct MyTicketItemProp {
     pub tier_name: String,
     pub price_idr: i64,
     pub order_code: String,
+    pub certificate_eligible: bool,
+    pub certificate_code: Option<String>,
+    pub certificate_download_url: Option<String>,
     pub event: MyTicketEventSummary,
 }
 
@@ -55,7 +59,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
     let _ = release_all_expired_orders(now).await;
 
     let raw_tickets = Ticket::query()
-        .with((Ticket::event, Ticket::ticket_tier, Ticket::order))
+        .with((Ticket::event, Ticket::ticket_tier, Ticket::order, Ticket::certificate))
         .filter(Ticket::user_id.eq(user.id))
         .order_by(Ticket::id.desc())
         .get()
@@ -69,6 +73,17 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
             let tier: &TicketTier = &ticket.ticket_tier;
             let order: &Order = &ticket.order;
             let qr_payload = sign_qr_payload(&key, ticket.event_id, &ticket.ticket_code);
+            let certificate_eligible = ev.certificate_enabled
+                && ev.status != EventStatus::Cancelled
+                && ticket.status == TicketStatus::Valid
+                && ticket.checked_in_at.is_some();
+            let certificate_code = if certificate_eligible {
+                ticket.certificate.as_ref().map(|c| c.certificate_code.clone())
+            } else {
+                None
+            };
+            let certificate_download_url =
+                certificate_eligible.then(|| format!("/tickets/{}/certificate.pdf", ticket.id));
 
             MyTicketItemProp {
                 id: ticket.id,
@@ -82,6 +97,9 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
                 tier_name: tier.name.clone(),
                 price_idr: tier.price_idr,
                 order_code: order.order_code.clone(),
+                certificate_eligible,
+                certificate_code,
+                certificate_download_url,
                 event: MyTicketEventSummary {
                     id: ev.id,
                     title: ev.title.clone(),
@@ -92,6 +110,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
                     start_at: ev.start_at,
                     end_at: ev.end_at,
                     status: ev.status,
+                    certificate_enabled: ev.certificate_enabled,
                 },
             }
         })

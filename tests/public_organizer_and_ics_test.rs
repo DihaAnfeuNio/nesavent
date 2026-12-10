@@ -115,11 +115,7 @@ async fn public_organizer_profile_shows_approved_and_suspended_splits_events_and
         .create()
         .await?;
 
-    let page = app
-        .get("/organizers/hima-ti-unesa")
-        .await
-        .assert_ok()
-        .assert_inertia();
+    let page = app.get("/organizers/hima-ti-unesa").await.assert_ok().assert_inertia();
     assert_eq!(page.page().component, "Organizers/Show");
 
     page.equals("organizer.name", "HIMA Teknik Informatika UNESA")
@@ -195,9 +191,7 @@ async fn public_organizer_profile_returns_404_for_pending_rejected_or_missing(ap
     app.get(format!("/organizers/{}", rejected_org.slug))
         .await
         .assert_not_found();
-    app.get("/organizers/tidak-ada-sama-sekali")
-        .await
-        .assert_not_found();
+    app.get("/organizers/tidak-ada-sama-sekali").await.assert_not_found();
 
     Ok(())
 }
@@ -226,14 +220,10 @@ async fn event_calendar_ics_returns_valid_icalendar_for_published_and_closed_and
         .create()
         .await?;
 
-    let res = app
-        .get(format!("/events/{}/calendar.ics", published_event.slug))
-        .await;
+    let res = app.get(format!("/events/{}/calendar.ics", published_event.slug)).await;
     res.assert_ok();
 
-    let content_type = res
-        .header("content-type")
-        .expect("content-type header must exist");
+    let content_type = res.header("content-type").expect("content-type header must exist");
     assert!(
         content_type.starts_with("text/calendar"),
         "expected text/calendar content-type, got {content_type}"

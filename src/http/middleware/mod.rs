@@ -6,9 +6,10 @@ use laravel::prelude::*;
 use crate::domain::unesa::OrganizerStatus;
 use crate::models::{Event, OrganizerMember, User};
 use crate::policies::{
-    AdminPolicy, can_create_organizer_event_with_role, can_manage_organizer_team_with_role,
-    can_mutate_organizer_event_with_role, can_scan_organizer_event_with_role, can_view_organizer_event_with_role,
-    can_view_organizer_team_with_role, resolve_user_organizer_membership, resolve_user_role_for_organizer,
+    AdminPolicy, can_create_organizer_event_with_role, can_export_organizer_attendees_with_role,
+    can_manage_organizer_team_with_role, can_mutate_organizer_event_with_role, can_scan_organizer_event_with_role,
+    can_view_organizer_event_with_role, can_view_organizer_team_with_role, resolve_user_organizer_membership,
+    resolve_user_role_for_organizer,
 };
 
 pub use handle_inertia_requests::{AuthOrganizerProp, AuthUserProp, HandleInertiaRequests};
@@ -76,6 +77,42 @@ pub async fn require_organizer_event_viewer(request: Request, next: Next) -> lar
         let role = resolve_user_role_for_organizer(user.id, &event.organizer).await?;
         laravel::abort_unless(
             role.is_some_and(|r| can_view_organizer_event_with_role(r, &event.organizer, &event)),
+            403,
+        )?;
+    }
+
+    Ok(next.run(request).await)
+}
+
+/// Ensures the authenticated user is Owner or Manager of an Approved or Suspended organizer owning the targeted event.
+#[middleware]
+pub async fn require_organizer_event_exporter(request: Request, next: Next) -> laravel::Result<Response> {
+    let Some(user) = request.user::<User>().await? else {
+        return Err(laravel::abort(401));
+    };
+    let Some(membership) = resolve_user_organizer_membership(user.id).await? else {
+        return Err(laravel::abort(403));
+    };
+
+    if let Some(slug) = extract_organizer_event_slug(request.uri().path())
+        && let Some(event) = Event::query()
+            .with(Event::organizer)
+            .filter(Event::slug.eq(slug))
+            .first()
+            .await?
+    {
+        let role = resolve_user_role_for_organizer(user.id, &event.organizer).await?;
+        laravel::abort_unless(
+            role.is_some_and(|r| can_export_organizer_attendees_with_role(r, &event.organizer, &event)),
+            403,
+        )?;
+    } else {
+        laravel::abort_unless(
+            membership.role.can_manage_events()
+                && matches!(
+                    membership.organizer.status,
+                    OrganizerStatus::Approved | OrganizerStatus::Suspended
+                ),
             403,
         )?;
     }

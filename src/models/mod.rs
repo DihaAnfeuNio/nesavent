@@ -1,4 +1,5 @@
 mod audit_log;
+mod certificate;
 mod event;
 mod event_waitlist;
 mod order;
@@ -10,6 +11,7 @@ mod ticket_tier;
 mod user;
 
 pub use audit_log::AuditLog;
+pub use certificate::{Certificate, CertificateFactory};
 pub use event::{Event, EventFactory};
 pub use event_waitlist::{EventWaitlist, EventWaitlistFactory};
 pub use order::{Order, OrderAttendee, OrderFactory};

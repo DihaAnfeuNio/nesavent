@@ -3,12 +3,13 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, auth, checkin, checkout, events, my_tickets, organizer_application, organizer_events, organizer_team,
-    organizers, profile, promo_codes, verification, waitlist,
+    admin, auth, certificates, checkin, checkout, events, my_tickets, organizer_application, organizer_events,
+    organizer_team, organizers, profile, promo_codes, verification, waitlist,
 };
 use crate::http::middleware::{
-    require_admin, require_approved_organizer, require_organizer_event_mutator, require_organizer_event_scanner,
-    require_organizer_event_viewer, require_organizer_team_mutator, require_organizer_team_viewer,
+    require_admin, require_approved_organizer, require_organizer_event_exporter, require_organizer_event_mutator,
+    require_organizer_event_scanner, require_organizer_event_viewer, require_organizer_team_mutator,
+    require_organizer_team_viewer,
 };
 
 pub fn routes(route: &mut Router) {
@@ -17,6 +18,7 @@ pub fn routes(route: &mut Router) {
     route.get("/events/{event}", events::show);
     route.get("/events/{event}/calendar.ics", events::calendar_ics);
     route.get("/organizers/{organizer:slug}", organizers::show);
+    route.get("/certificates/{certificate}", certificates::verify);
     route.get("/storage/posters/{filename}", organizer_events::serve_poster);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -42,6 +44,7 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(6).bucket("verification-verify"));
 
         route.get("/tickets", my_tickets::index);
+        route.get("/tickets/{ticket}/certificate.pdf", certificates::download);
         route
             .post("/events/{event}/checkout", checkout::store)
             .middleware(Throttle::per_minute(10).bucket("checkout"));
@@ -72,6 +75,12 @@ pub fn routes(route: &mut Router) {
         });
         route.middleware(require_organizer_event_viewer).group(|route| {
             route.get("/organizer/events/{event}", organizer_events::show);
+        });
+        route.middleware(require_organizer_event_exporter).group(|route| {
+            route.get(
+                "/organizer/events/{event}/attendees/export",
+                organizer_events::export_attendees,
+            );
         });
         route.middleware(require_organizer_event_mutator).group(|route| {
             route.get("/organizer/events/{event}/edit", organizer_events::edit_form);

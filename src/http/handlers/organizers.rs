@@ -39,10 +39,7 @@ impl From<&Organizer> for PublicOrganizerProfile {
 
 /// Renders the public organizer profile page (`GET /organizers/{organizer:slug}`).
 pub async fn show(organizer: Organizer) -> laravel::Result<Page> {
-    if !matches!(
-        organizer.status,
-        OrganizerStatus::Approved | OrganizerStatus::Suspended
-    ) {
+    if !matches!(organizer.status, OrganizerStatus::Approved | OrganizerStatus::Suspended) {
         return Err(laravel::abort(404));
     }
 

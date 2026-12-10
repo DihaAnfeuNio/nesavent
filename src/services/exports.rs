@@ -1,0 +1,69 @@
+use std::borrow::Cow;
+use std::fmt::Write as _;
+
+use crate::models::{Ticket, TicketTier};
+
+fn neutralize_csv_formula(value: &str) -> Cow<'_, str> {
+    let first = value.chars().next();
+    let trimmed_first = value.trim_start_matches(' ').chars().next();
+    let needs_prefix = matches!(first, Some('=' | '+' | '-' | '@' | '\t' | '\r'))
+        || matches!(trimmed_first, Some('=' | '+' | '-' | '@'));
+    if needs_prefix {
+        Cow::Owned(format!("'{value}"))
+    } else {
+        Cow::Borrowed(value)
+    }
+}
+
+/// Escapes a single CSV cell per RFC 4180 and neutralizes spreadsheet formula-injection prefixes.
+pub fn escape_csv_cell(value: &str) -> String {
+    let safe = neutralize_csv_formula(value);
+    if safe.contains([',', '"', '\n', '\r']) {
+        let mut out = String::with_capacity(safe.len() + 4);
+        out.push('"');
+        for ch in safe.chars() {
+            if ch == '"' {
+                out.push_str("\"\"");
+            } else {
+                out.push(ch);
+            }
+        }
+        out.push('"');
+        out
+    } else {
+        safe.into_owned()
+    }
+}
+
+/// Builds an Excel-compatible UTF-8 BOM RFC 4180 CSV export of all event tickets ordered by `tickets.id ASC`.
+pub async fn build_attendees_csv(event_id: i64) -> laravel::Result<String> {
+    let tickets = Ticket::query()
+        .with(Ticket::ticket_tier)
+        .filter(Ticket::event_id.eq(event_id))
+        .order_by(Ticket::id.asc())
+        .get()
+        .await?;
+
+    let mut csv = String::with_capacity(256 + tickets.len() * 96);
+    csv.push('\u{FEFF}');
+    csv.push_str("ticket_code,attendee_name,attendee_nim,tier_name,status,checked_in_at\r\n");
+
+    for ticket in tickets {
+        let tier: &TicketTier = &ticket.ticket_tier;
+        let nim = ticket.attendee_nim.as_deref().unwrap_or("");
+        let checked_in_at = ticket.checked_in_at.map(|ts| ts.to_string()).unwrap_or_default();
+
+        let _ = write!(
+            csv,
+            "{},{},{},{},{},{}\r\n",
+            escape_csv_cell(&ticket.ticket_code),
+            escape_csv_cell(&ticket.attendee_name),
+            escape_csv_cell(nim),
+            escape_csv_cell(&tier.name),
+            escape_csv_cell(ticket.status.as_str()),
+            escape_csv_cell(&checked_in_at),
+        );
+    }
+
+    Ok(csv)
+}

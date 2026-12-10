@@ -1,6 +1,8 @@
 pub mod audit;
+pub mod certificates;
 pub mod checkin;
 pub mod event_lifecycle;
+pub mod exports;
 pub mod ordering;
 pub mod payment;
 pub mod sqlite_tx;

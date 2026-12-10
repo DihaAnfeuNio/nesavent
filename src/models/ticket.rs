@@ -1,8 +1,8 @@
-use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, Faker, HasOne, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
 use crate::domain::unesa::TicketStatus;
-use crate::models::{Event, Order, TicketTier, User};
+use crate::models::{Certificate, Event, Order, TicketTier, User};
 
 #[model]
 pub struct Ticket {
@@ -32,6 +32,8 @@ pub struct Ticket {
     pub user: BelongsTo<User>,
     #[belongs_to(foreign_key = "checked_in_by")]
     pub checked_in_staff: BelongsTo<Option<User>>,
+    #[has_one]
+    pub certificate: HasOne<Option<Certificate>>,
 }
 
 #[factory(Ticket)]

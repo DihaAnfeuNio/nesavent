@@ -168,6 +168,17 @@ pub fn can_scan_organizer_event_with_role(role: OrganizerMemberRole, organizer: 
     role.can_scan_checkin() && organizer.status == OrganizerStatus::Approved && event.organizer_id == organizer.id
 }
 
+/// Returns true if `role` (Owner or Manager) can export attendees for an Approved or Suspended organizer's event.
+pub fn can_export_organizer_attendees_with_role(
+    role: OrganizerMemberRole,
+    organizer: &Organizer,
+    event: &Event,
+) -> bool {
+    role.can_manage_events()
+        && matches!(organizer.status, OrganizerStatus::Approved | OrganizerStatus::Suspended)
+        && event.organizer_id == organizer.id
+}
+
 /// Returns true if `role` can create events for an Approved `organizer`.
 pub fn can_create_organizer_event_with_role(role: OrganizerMemberRole, organizer: &Organizer) -> bool {
     role.can_manage_events() && organizer.status == OrganizerStatus::Approved

@@ -172,6 +172,8 @@ export interface PublicEventDetail {
     start_at: string;
     end_at: string;
     status: EventStatus;
+    certificate_enabled?: boolean;
+    certificate_title_override?: string | null;
     created_at: string;
     updated_at: string;
     organizer: PublicOrganizerSummary;
@@ -247,6 +249,9 @@ export interface MyTicketItem {
     tier_name: string;
     price_idr: number;
     order_code: string;
+    certificate_eligible: boolean;
+    certificate_code: string | null;
+    certificate_download_url: string | null;
     event: {
         id: number;
         title: string;
@@ -257,7 +262,26 @@ export interface MyTicketItem {
         start_at: string;
         end_at: string;
         status: EventStatus;
+        certificate_enabled: boolean;
     };
+}
+
+export interface CertificateVerifyData {
+    certificate_code: string;
+    recipient_name: string;
+    issued_at: string;
+    ticket_code: string;
+    event: {
+        title: string;
+        certificate_title: string;
+        slug: string;
+        venue_name: string;
+        campus_location: CampusLocation;
+        faculty: Faculty;
+        start_at: string;
+        end_at: string;
+    };
+    organizer: PublicOrganizerSummary;
 }
 
 export interface PendingOrderSummary {
@@ -316,6 +340,8 @@ export interface OrganizerEventModel {
     start_at: string;
     end_at: string;
     status: EventStatus;
+    certificate_enabled?: boolean;
+    certificate_title_override?: string | null;
     created_at: string;
     updated_at: string;
     ticket_tiers?: TicketTierModel[];

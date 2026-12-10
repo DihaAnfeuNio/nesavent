@@ -89,10 +89,9 @@ pub async fn index(Authenticated(user): Authenticated<User>, mut event: Event) -
     event.load(Event::organizer).await?;
     let org: &Organizer = &event.organizer;
     let role = resolve_user_role_for_organizer(user.id, org).await?;
-    laravel::abort_unless(
-        role.is_some_and(|r| can_scan_organizer_event_with_role(r, org, &event)),
-        403,
-    )?;
+    let Some(member_role) = role.filter(|r| can_scan_organizer_event_with_role(*r, org, &event)) else {
+        laravel::abort!(403, "Anda tidak memiliki izin check-in untuk event ini.");
+    };
 
     let (stats, attendees) = load_stats_and_attendees(event.id).await?;
 
@@ -100,6 +99,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, mut event: Event) -
         "Organizer/CheckIn",
         props! {
             event,
+            member_role,
             stats,
             attendees,
         },

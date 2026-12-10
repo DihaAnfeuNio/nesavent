@@ -1,5 +1,15 @@
 import { Link } from '@inertiajs/react';
-import { CalendarDays, CalendarPlus, CheckCircle2, Download, Maximize2, MapPin, User } from 'lucide-react';
+import {
+    Award,
+    CalendarDays,
+    CalendarPlus,
+    CheckCircle2,
+    Download,
+    Maximize2,
+    MapPin,
+    ShieldCheck,
+    User,
+} from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -9,12 +19,7 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/componen
 import { CAMPUS_LABELS, formatDateTimeId } from '@/lib/format';
 import type { MyTicketItem } from '@/types/nesavent';
 
-function wrapCanvasLines(
-    ctx: CanvasRenderingContext2D,
-    text: string,
-    maxWidth: number,
-    maxLines: number,
-): string[] {
+function wrapCanvasLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
     const words = text.trim().split(/\s+/).filter(Boolean);
     if (words.length === 0) return [];
     const lines: string[] = [];
@@ -204,6 +209,8 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
     const isCancelled = ticket.status === 'cancelled' || ticket.event.status === 'cancelled';
     const isCheckedIn = ticket.checked_in_at !== null;
     const canExportCalendar = !isCancelled && (ticket.event.status === 'published' || ticket.event.status === 'closed');
+    const canDownloadCertificate =
+        !isCancelled && ticket.event.certificate_enabled && ticket.status === 'valid' && isCheckedIn;
 
     const handleDownloadPng = async () => {
         if (typeof window === 'undefined' || !qrSvgRef.current || isCancelled) return;
@@ -319,16 +326,39 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                             </span>
                         </div>
 
-                        {canExportCalendar && (
-                            <div className="pt-1">
-                                <a
-                                    href={`/events/${ticket.event.slug}/calendar.ics`}
-                                    download={`${ticket.event.slug}.ics`}
-                                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                                >
-                                    <CalendarPlus data-icon="inline-start" aria-hidden="true" />
-                                    Simpan ke Kalender (.ics)
-                                </a>
+                        {(canExportCalendar || canDownloadCertificate) && (
+                            <div className="flex flex-wrap gap-2 pt-1">
+                                {canExportCalendar && (
+                                    <a
+                                        href={`/events/${ticket.event.slug}/calendar.ics`}
+                                        download={`${ticket.event.slug}.ics`}
+                                        className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                    >
+                                        <CalendarPlus data-icon="inline-start" aria-hidden="true" />
+                                        Simpan ke Kalender (.ics)
+                                    </a>
+                                )}
+                                {canDownloadCertificate && (
+                                    <a
+                                        href={
+                                            ticket.certificate_download_url ?? `/tickets/${ticket.id}/certificate.pdf`
+                                        }
+                                        download={`sertifikat-${ticket.ticket_code}.pdf`}
+                                        className={buttonVariants({ variant: 'gold', size: 'sm' })}
+                                    >
+                                        <Award data-icon="inline-start" aria-hidden="true" />
+                                        Unduh E-Sertifikat (PDF)
+                                    </a>
+                                )}
+                                {canDownloadCertificate && ticket.certificate_code && (
+                                    <Link
+                                        href={`/certificates/${ticket.certificate_code}`}
+                                        className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                    >
+                                        <ShieldCheck data-icon="inline-start" aria-hidden="true" />
+                                        Verifikasi Sertifikat
+                                    </Link>
+                                )}
                             </div>
                         )}
 

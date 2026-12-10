@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import { ArrowLeft, ImagePlus, Save } from 'lucide-react';
+import { ArrowLeft, Award, ImagePlus, Save } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -32,6 +32,8 @@ export default function Form({
         start_at: string;
         end_at: string;
         poster: File | null;
+        certificate_enabled: boolean;
+        certificate_title_override: string;
     }>({
         title: event?.title ?? '',
         summary: event?.summary ?? '',
@@ -44,18 +46,26 @@ export default function Form({
         start_at: toDatetimeLocalValue(event?.start_at),
         end_at: toDatetimeLocalValue(event?.end_at),
         poster: null,
+        certificate_enabled: event?.certificate_enabled ?? false,
+        certificate_title_override: event?.certificate_title_override ?? '',
     });
 
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
         form.transform((data) => {
+            const trimmedCertTitle = data.certificate_title_override.trim();
             const payload: Record<string, unknown> = {
                 ...data,
                 start_at: data.start_at ? new Date(data.start_at).toISOString() : '',
                 end_at: data.end_at ? new Date(data.end_at).toISOString() : '',
+                certificate_enabled: data.certificate_enabled,
+                certificate_title_override: trimmedCertTitle === '' ? null : trimmedCertTitle,
             };
             if (!data.poster) {
                 delete payload.poster;
+            }
+            if (trimmedCertTitle === '' && data.poster !== null) {
+                delete payload.certificate_title_override;
             }
             return payload;
         });
@@ -271,6 +281,45 @@ export default function Form({
                                     </FieldDescription>
                                     <FieldError message={form.errors.poster} />
                                 </Field>
+
+                                <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/30 p-4">
+                                    <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                                        <Award className="size-4 text-primary" aria-hidden="true" />
+                                        Pengaturan E-Sertifikat Partisipasi
+                                    </div>
+                                    <label
+                                        htmlFor="ev-cert-enabled"
+                                        className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"
+                                    >
+                                        <input
+                                            id="ev-cert-enabled"
+                                            type="checkbox"
+                                            checked={form.data.certificate_enabled}
+                                            onChange={(e) => form.setData('certificate_enabled', e.target.checked)}
+                                            className="size-4 accent-primary"
+                                        />
+                                        <span>
+                                            Aktifkan e-sertifikat PDF otomatis untuk peserta valid yang sudah check-in
+                                        </span>
+                                    </label>
+                                    <Field invalid={Boolean(form.errors.certificate_title_override)}>
+                                        <FieldLabel htmlFor="ev-cert-title">
+                                            Judul Khusus di E-Sertifikat (Opsional)
+                                        </FieldLabel>
+                                        <Input
+                                            id="ev-cert-title"
+                                            maxLength={180}
+                                            value={form.data.certificate_title_override}
+                                            onChange={(e) => form.setData('certificate_title_override', e.target.value)}
+                                            placeholder="Kosongkan untuk memakai judul event secara otomatis"
+                                            aria-invalid={Boolean(form.errors.certificate_title_override)}
+                                        />
+                                        <FieldDescription>
+                                            Dipakai jika teks judul pada e-sertifikat perlu berbeda dari judul katalog.
+                                        </FieldDescription>
+                                        <FieldError message={form.errors.certificate_title_override} />
+                                    </Field>
+                                </div>
                             </FieldGroup>
 
                             <Button type="submit" variant="gold" size="lg" disabled={form.processing}>

@@ -1,5 +1,5 @@
-import { Link, router } from '@inertiajs/react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Search, XCircle } from 'lucide-react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, Download, Search, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -10,17 +10,29 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { QrCameraScanner } from '@/components/unesa/QrCameraScanner';
 import { DashboardLayout } from '@/layouts/DashboardLayout';
 import { formatDateTimeId, getCookieValue } from '@/lib/format';
-import type { CheckInAttendeeRow, CheckInScanResponse, CheckInStats, OrganizerEventModel } from '@/types/nesavent';
+import type {
+    CheckInAttendeeRow,
+    CheckInScanResponse,
+    CheckInStats,
+    OrganizerEventModel,
+    OrganizerMemberRole,
+    SharedPageProps,
+} from '@/types/nesavent';
 
 export default function CheckIn({
     event,
+    member_role,
     stats: initialStats,
     attendees,
 }: {
     event: OrganizerEventModel;
+    member_role?: OrganizerMemberRole;
     stats: CheckInStats;
     attendees: CheckInAttendeeRow[];
 }) {
+    const page = usePage<SharedPageProps>();
+    const activeRole = member_role ?? page.props.auth?.organizer?.member_role;
+    const canExportCsv = activeRole === 'owner' || activeRole === 'manager';
     const [stats, setStats] = useState<CheckInStats>(initialStats);
     const [scanResult, setScanResult] = useState<CheckInScanResponse | null>(null);
     const [search, setSearch] = useState('');
@@ -90,7 +102,7 @@ export default function CheckIn({
     return (
         <DashboardLayout title={`Check-in: ${event.title}`} mode="organizer">
             <div className="flex flex-col gap-6">
-                <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <Link
                         href={`/organizer/events/${event.slug}`}
                         className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -98,6 +110,17 @@ export default function CheckIn({
                         <ArrowLeft className="size-4" />
                         Kembali ke Detail Event
                     </Link>
+
+                    {canExportCsv && (
+                        <a
+                            href={`/organizer/events/${event.slug}/attendees/export`}
+                            download={`peserta-${event.slug}.csv`}
+                            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                        >
+                            <Download className="size-4" aria-hidden="true" />
+                            Ekspor CSV Peserta
+                        </a>
+                    )}
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">

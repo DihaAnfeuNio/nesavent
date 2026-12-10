@@ -2,13 +2,16 @@ import { Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
+    Award,
     Ban,
     CheckCircle2,
+    Download,
     Edit3,
     Lock,
     Plus,
     QrCode,
     Rocket,
+    Save,
     Tag,
     Trash2,
 } from 'lucide-react';
@@ -103,6 +106,11 @@ export default function Show({
         max_uses: 50,
         expires_at: '',
         is_active: true,
+    });
+
+    const certForm = useForm({
+        certificate_enabled: event.certificate_enabled ?? false,
+        certificate_title_override: event.certificate_title_override ?? '',
     });
 
     const tiers = event.ticket_tiers ?? [];
@@ -235,6 +243,28 @@ export default function Show({
         router.delete(`/organizer/events/${event.slug}`);
     };
 
+    const handleUpdateCertificateSettings = (e: FormEvent) => {
+        e.preventDefault();
+        const trimmedTitle = certForm.data.certificate_title_override.trim();
+        certForm.transform((d) => ({
+            title: event.title,
+            summary: event.summary,
+            description: event.description,
+            category: event.category,
+            campus_location: event.campus_location,
+            faculty: event.faculty,
+            venue_name: event.venue_name,
+            audience_type: event.audience_type,
+            start_at: event.start_at,
+            end_at: event.end_at,
+            certificate_enabled: d.certificate_enabled,
+            certificate_title_override: trimmedTitle === '' ? null : trimmedTitle,
+        }));
+        certForm.patch(`/organizer/events/${event.slug}`, {
+            preserveScroll: true,
+        });
+    };
+
     const statusError = pageErrors.status || pageErrors.tier || pageErrors.quota || pageErrors.promo;
 
     return (
@@ -246,28 +276,36 @@ export default function Show({
                         Semua Event
                     </Link>
 
-                    {!is_suspended && (
-                        <div className="flex flex-wrap items-center gap-2">
-                            {canManageEvents && event.status !== 'cancelled' && (
-                                <Link
-                                    href={`/organizer/events/${event.slug}/edit`}
-                                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                                >
-                                    <Edit3 className="size-4" aria-hidden="true" />
-                                    Edit Info Event
-                                </Link>
-                            )}
-                            {(event.status === 'published' || event.status === 'closed') && (
-                                <Link
-                                    href={`/organizer/events/${event.slug}/check-in`}
-                                    className={buttonVariants({ variant: 'gold', size: 'sm' })}
-                                >
-                                    <QrCode className="size-4" aria-hidden="true" />
-                                    Scanner Check-in
-                                </Link>
-                            )}
-                        </div>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                        {canManageEvents && (
+                            <a
+                                href={`/organizer/events/${event.slug}/attendees/export`}
+                                download={`peserta-${event.slug}.csv`}
+                                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                            >
+                                <Download className="size-4" aria-hidden="true" />
+                                Ekspor CSV Peserta
+                            </a>
+                        )}
+                        {!is_suspended && canManageEvents && event.status !== 'cancelled' && (
+                            <Link
+                                href={`/organizer/events/${event.slug}/edit`}
+                                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                            >
+                                <Edit3 className="size-4" aria-hidden="true" />
+                                Edit Info Event
+                            </Link>
+                        )}
+                        {!is_suspended && (event.status === 'published' || event.status === 'closed') && (
+                            <Link
+                                href={`/organizer/events/${event.slug}/check-in`}
+                                className={buttonVariants({ variant: 'gold', size: 'sm' })}
+                            >
+                                <QrCode className="size-4" aria-hidden="true" />
+                                Scanner Check-in
+                            </Link>
+                        )}
+                    </div>
                 </div>
 
                 {!is_suspended && !canManageEvents && (
@@ -350,6 +388,80 @@ export default function Show({
                             </div>
                         )}
                     </CardHeader>
+                </Card>
+
+                <Card>
+                    <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <CardTitle className="flex items-center gap-2">
+                                <Award className="size-5 text-primary" aria-hidden="true" />
+                                E-Sertifikat Partisipasi
+                            </CardTitle>
+                            <CardDescription>
+                                Hanya peserta dengan tiket aktif yang sudah melakukan check-in yang dapat mengunduh
+                                e-sertifikat PDF.
+                            </CardDescription>
+                        </div>
+                        <Badge variant={event.certificate_enabled ? 'success' : 'outline'}>
+                            {event.certificate_enabled ? 'Aktif' : 'Nonaktif'}
+                        </Badge>
+                    </CardHeader>
+                    <CardContent>
+                        {canMutate ? (
+                            <form onSubmit={handleUpdateCertificateSettings} className="flex flex-col gap-4">
+                                <label
+                                    htmlFor="show-cert-enabled"
+                                    className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"
+                                >
+                                    <input
+                                        id="show-cert-enabled"
+                                        type="checkbox"
+                                        checked={certForm.data.certificate_enabled}
+                                        onChange={(e) => certForm.setData('certificate_enabled', e.target.checked)}
+                                        className="size-4 accent-primary"
+                                    />
+                                    <span>Aktifkan penerbitan e-sertifikat otomatis untuk peserta yang hadir</span>
+                                </label>
+                                <Field invalid={Boolean(pageErrors.certificate_title_override)}>
+                                    <FieldLabel htmlFor="show-cert-title">
+                                        Judul Khusus E-Sertifikat (Opsional)
+                                    </FieldLabel>
+                                    <Input
+                                        id="show-cert-title"
+                                        maxLength={180}
+                                        value={certForm.data.certificate_title_override}
+                                        onChange={(e) => certForm.setData('certificate_title_override', e.target.value)}
+                                        placeholder={event.title}
+                                    />
+                                    <FieldDescription>
+                                        Kosongkan untuk menggunakan judul event ({event.title}).
+                                    </FieldDescription>
+                                    <FieldError message={pageErrors.certificate_title_override} />
+                                </Field>
+                                <div>
+                                    <Button type="submit" variant="outline" size="sm" disabled={certForm.processing}>
+                                        <Save data-icon="inline-start" aria-hidden="true" />
+                                        {certForm.processing ? 'Menyimpan...' : 'Simpan Pengaturan E-Sertifikat'}
+                                    </Button>
+                                </div>
+                            </form>
+                        ) : (
+                            <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+                                <p>
+                                    Status:{' '}
+                                    <strong className="text-foreground">
+                                        {event.certificate_enabled ? 'Diaktifkan' : 'Belum diaktifkan'}
+                                    </strong>
+                                </p>
+                                {event.certificate_title_override && (
+                                    <p>
+                                        Judul di sertifikat:{' '}
+                                        <strong className="text-foreground">{event.certificate_title_override}</strong>
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                    </CardContent>
                 </Card>
 
                 <Card>
