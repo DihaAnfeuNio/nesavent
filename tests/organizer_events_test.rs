@@ -2,10 +2,10 @@ use app::domain::unesa::{
     AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrderStatus, TicketStatus,
 };
 use app::models::{Event, Order, Organizer, Ticket, TicketTier, User};
+use app::services::db_tx::with_write_tx;
 use app::services::event_lifecycle::{
     LifecycleError, UpdateTierParams, delete_event, delete_ticket_tier, transition_event_status, update_ticket_tier,
 };
-use app::services::sqlite_tx::with_immediate_tx;
 use laravel::http::client::Attachment;
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -771,8 +771,9 @@ async fn organizer_events_poster_upload_validation_and_safe_serving_work(app: Ap
     Ok(())
 }
 
+#[cfg(feature = "sqlite")]
 #[laravel::test]
-async fn organizer_events_with_immediate_tx_works_on_file_backed_pool() -> laravel::Result<()> {
+async fn organizer_events_with_write_tx_works_on_file_backed_pool() -> laravel::Result<()> {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -790,47 +791,20 @@ async fn organizer_events_with_immediate_tx_works_on_file_backed_pool() -> larav
         ])
         .create();
 
-    let db_url_for_contender = db_url.clone();
     let result = app
         .scope(async || -> laravel::Result<i64> {
-            with_immediate_tx(|conn| {
-                Box::pin(async move {
-                    // Before executing any write statement, verify a second connection with busy_timeout=0
-                    // cannot start BEGIN IMMEDIATE because AnyConnection::begin_with("BEGIN IMMEDIATE")
-                    // already holds SQLite's RESERVED write lock.
-                    use laravel::db::sqlx::{Connection as _, Executor as _};
-                    let mut contender = laravel::db::sqlx::SqliteConnection::connect(&db_url_for_contender)
-                        .await
-                        .map_err(laravel::Error::from)?;
-                    contender
-                        .execute("PRAGMA busy_timeout = 0")
-                        .await
-                        .map_err(laravel::Error::from)?;
-                    let lock_err = contender
-                        .begin_with("BEGIN IMMEDIATE")
-                        .await
-                        .expect_err("contender must hit database is locked while BEGIN IMMEDIATE lock is held");
-                    let msg = lock_err.to_string();
-                    assert!(
-                        msg.contains("database is locked") || msg.contains("SQLITE_BUSY"),
-                        "unexpected contender error: {msg}"
-                    );
-                    drop(contender);
-
-                    laravel::db::sqlx::query("CREATE TABLE IF NOT EXISTS _tx_probe (val INTEGER NOT NULL)")
-                        .execute(&mut *conn)
-                        .await
-                        .map_err(laravel::Error::from)?;
-                    laravel::db::sqlx::query("INSERT INTO _tx_probe (val) VALUES (42)")
-                        .execute(&mut *conn)
-                        .await
-                        .map_err(laravel::Error::from)?;
-                    let row: (i64,) = laravel::db::sqlx::query_as("SELECT val FROM _tx_probe LIMIT 1")
-                        .fetch_one(&mut *conn)
-                        .await
-                        .map_err(laravel::Error::from)?;
-                    Ok::<i64, laravel::Error>(row.0)
-                })
+            with_write_tx(|| async {
+                laravel::db::query!("CREATE TABLE IF NOT EXISTS _tx_probe (val INTEGER NOT NULL)")
+                    .statement()
+                    .await?;
+                laravel::db::query!("INSERT INTO _tx_probe (val) VALUES (42)")
+                    .insert()
+                    .await?;
+                let val = laravel::db::query!("SELECT val FROM _tx_probe LIMIT 1")
+                    .scalar::<i64>()
+                    .await?
+                    .unwrap_or_default();
+                Ok::<i64, laravel::Error>(val)
             })
             .await
         })

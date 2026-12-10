@@ -1,11 +1,11 @@
 use std::fmt::Write as _;
 
-use laravel::db::{self, sqlx};
+use laravel::db::{self, col};
 use laravel::time::Timestamp;
 
 use crate::domain::unesa::{EventStatus, TicketStatus};
 use crate::models::{Certificate, Event, Organizer, Ticket};
-use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
+use crate::services::db_tx::with_write_tx;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CertificateError {
@@ -57,47 +57,65 @@ pub async fn issue_or_fetch_certificate(ticket: &Ticket, event: &Event) -> Resul
     let event_id = event.id;
     let user_id = ticket.user_id;
     let recipient_name = ticket.attendee_name.trim().to_string();
-    let now_str = format_sqlite_timestamp(laravel::now().timestamp());
+    let now = laravel::now().timestamp();
 
-    with_immediate_tx::<(), CertificateError, _>(move |conn| {
-        Box::pin(async move {
-            let existing_id: Option<(i64,)> = sqlx::query_as("SELECT id FROM certificates WHERE ticket_id = ?")
-                .bind(ticket_id)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+    with_write_tx::<(), CertificateError, _, _>(|| {
+        let recipient_name = recipient_name.clone();
+        async move {
+            let existing_id: Option<i64> = db::query!(
+                "SELECT id FROM certificates WHERE ticket_id = {ticket_id}"
+            )
+            .scalar()
+            .await?;
 
             if existing_id.is_some() {
                 return Ok(());
             }
 
-            let state_row: Option<(String, Option<String>, i64, String)> = sqlx::query_as(
-                "SELECT t.status, t.checked_in_at, e.certificate_enabled, e.status \
-                 FROM tickets t \
-                 JOIN events e ON e.id = t.event_id \
-                 WHERE t.id = ? AND t.event_id = ?",
-            )
-            .bind(ticket_id)
-            .bind(event_id)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
+            #[derive(db::FromRow)]
+            struct TicketStateRow {
+                status: String,
+                checked_in_at: Option<Timestamp>,
+            }
 
-            let Some((ticket_status, checked_in_at, cert_enabled, event_status)) = state_row else {
+            let Some(ticket_state) = db::table("tickets")
+                .select(["status", "checked_in_at"])
+                .filter(col("id").eq(ticket_id) & col("event_id").eq(event_id))
+                .lock_for_update()
+                .first::<TicketStateRow>()
+                .await?
+            else {
                 return Err(CertificateError::Unprocessable(
                     "Data tiket atau event tidak ditemukan.".to_string(),
                 ));
             };
 
-            if cert_enabled == 0 {
+            #[derive(db::FromRow)]
+            struct EventCertRow {
+                certificate_enabled: bool,
+                status: String,
+            }
+
+            let Some(event_state) = db::query!(
+                "SELECT certificate_enabled, status FROM events WHERE id = {event_id}"
+            )
+            .select_one_as::<EventCertRow>()
+            .await?
+            else {
+                return Err(CertificateError::Unprocessable(
+                    "Data tiket atau event tidak ditemukan.".to_string(),
+                ));
+            };
+
+            if !event_state.certificate_enabled {
                 return Err(CertificateError::Unprocessable(
                     "E-sertifikat belum diaktifkan untuk event ini.".to_string(),
                 ));
             }
 
-            if event_status == EventStatus::Cancelled.as_str()
-                || ticket_status != TicketStatus::Valid.as_str()
-                || checked_in_at.is_none()
+            if event_state.status == EventStatus::Cancelled.as_str()
+                || ticket_state.status != TicketStatus::Valid.as_str()
+                || ticket_state.checked_in_at.is_none()
             {
                 return Err(CertificateError::Unprocessable(
                     "E-sertifikat hanya dapat diunduh untuk tiket aktif yang sudah melakukan check-in."
@@ -107,33 +125,26 @@ pub async fn issue_or_fetch_certificate(ticket: &Ticket, event: &Event) -> Resul
 
             for attempt in 0..8 {
                 let code = generate_certificate_code();
-                let insert_res = sqlx::query(
-                    "INSERT INTO certificates \
-                     (ticket_id, event_id, user_id, certificate_code, recipient_name, issued_at, created_at, updated_at) \
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                )
-                .bind(ticket_id)
-                .bind(event_id)
-                .bind(user_id)
-                .bind(&code)
-                .bind(&recipient_name)
-                .bind(&now_str)
-                .bind(&now_str)
-                .bind(&now_str)
-                .execute(&mut *conn)
+                let insert_res = db::transaction(async |_| {
+                    db::query!(
+                        "INSERT INTO certificates \
+                         (ticket_id, event_id, user_id, certificate_code, recipient_name, issued_at, created_at, updated_at) \
+                         VALUES ({ticket_id}, {event_id}, {user_id}, {code}, {recipient_name}, {now}, {now}, {now})"
+                    )
+                    .insert()
+                    .await
+                })
                 .await;
 
                 match insert_res {
                     Ok(_) => return Ok(()),
                     Err(err) => {
-                        let wrapped = laravel::Error::from(err);
-                        if db::is_unique_violation(&wrapped) {
-                            let raced: Option<(i64,)> =
-                                sqlx::query_as("SELECT id FROM certificates WHERE ticket_id = ?")
-                                    .bind(ticket_id)
-                                    .fetch_optional(&mut *conn)
-                                    .await
-                                    .map_err(laravel::Error::from)?;
+                        if db::is_unique_violation(&err) {
+                            let raced: Option<i64> = db::query!(
+                                "SELECT id FROM certificates WHERE ticket_id = {ticket_id}"
+                            )
+                            .scalar()
+                            .await?;
                             if raced.is_some() {
                                 return Ok(());
                             }
@@ -141,7 +152,7 @@ pub async fn issue_or_fetch_certificate(ticket: &Ticket, event: &Event) -> Resul
                                 continue;
                             }
                         }
-                        return Err(CertificateError::Internal(wrapped.to_string()));
+                        return Err(CertificateError::Internal(err.to_string()));
                     }
                 }
             }
@@ -149,7 +160,7 @@ pub async fn issue_or_fetch_certificate(ticket: &Ticket, event: &Event) -> Resul
             Err(CertificateError::Internal(
                 "Gagal membuat kode e-sertifikat unik.".to_string(),
             ))
-        })
+        }
     })
     .await?;
 

@@ -1,4 +1,4 @@
-use laravel::db::sqlx;
+use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
@@ -9,7 +9,7 @@ use crate::events::OrganizerStatusChanged;
 use crate::models::{AuditLog, Event, Order, Organizer, User};
 use crate::policies::AdminPolicy;
 use crate::services::audit;
-use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
+use crate::services::db_tx::with_write_tx;
 
 #[laravel::input]
 #[validate(authorize(AdminPolicy::access))]
@@ -103,12 +103,14 @@ pub async fn dashboard(Authenticated(admin): Authenticated<User>) -> laravel::Re
     ))
 }
 
+#[derive(Clone)]
 enum RejectionReasonOp {
     Clear,
     Set(String),
     Keep,
 }
 
+#[derive(Debug)]
 enum ModerationError {
     Validation(&'static str),
     NotFound,
@@ -143,26 +145,36 @@ async fn moderate_organizer(cmd: ModerationCommand) -> laravel::Result<()> {
         audit_action,
         ip,
     } = cmd;
-    let now_str = format_sqlite_timestamp(laravel::now().timestamp());
+    let now = laravel::now().timestamp();
 
     let rejection_reason_for_event = match &reason_op {
         RejectionReasonOp::Set(reason) => Some(reason.clone()),
         _ => None,
     };
 
-    let res = with_immediate_tx::<(), ModerationError, _>(move |conn| {
-        Box::pin(async move {
-            let row: Option<(String, String)> = sqlx::query_as("SELECT name, status FROM organizers WHERE id = ?")
-                .bind(organizer_id)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+    let res = with_write_tx::<(), ModerationError, _, _>(|| {
+        let reason_op = reason_op.clone();
+        let ip = ip.clone();
+        async move {
+            #[derive(db::FromRow)]
+            struct OrgRow {
+                name: String,
+                status: String,
+            }
 
-            let Some((organizer_name, status_raw)) = row else {
+            let row: Option<OrgRow> = db::table("organizers")
+                .select(["name", "status"])
+                .filter(col("id").eq(organizer_id))
+                .lock_for_update()
+                .first()
+                .await?;
+
+            let Some(org_row) = row else {
                 return Err(ModerationError::NotFound);
             };
 
-            let current_status: OrganizerStatus = status_raw
+            let current_status: OrganizerStatus = org_row
+                .status
                 .parse()
                 .map_err(|_| ModerationError::Validation("Status organizer di basis data tidak valid."))?;
 
@@ -171,66 +183,53 @@ async fn moderate_organizer(cmd: ModerationCommand) -> laravel::Result<()> {
             }
 
             let mut metadata = serde_json::json!({
-                "organizer_name": organizer_name,
+                "organizer_name": org_row.name,
                 "previous_status": current_status.as_str(),
                 "new_status": next_status.as_str(),
             });
 
+            let next_status_str = next_status.as_str();
+            let expected_status_str = expected_status.as_str();
+
             let updated = match reason_op {
-                RejectionReasonOp::Clear => sqlx::query(
-                    "UPDATE organizers \
-                         SET status = ?, rejection_reason = NULL, reviewed_by = ?, reviewed_at = ?, updated_at = ? \
-                         WHERE id = ? AND status = ?",
-                )
-                .bind(next_status.as_str())
-                .bind(admin_id)
-                .bind(&now_str)
-                .bind(&now_str)
-                .bind(organizer_id)
-                .bind(expected_status.as_str())
-                .execute(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?,
+                RejectionReasonOp::Clear => {
+                    db::query!(
+                        "UPDATE organizers \
+                         SET status = {next_status_str}, rejection_reason = NULL, \
+                             reviewed_by = {admin_id}, reviewed_at = {now}, updated_at = {now} \
+                         WHERE id = {organizer_id} AND status = {expected_status_str}"
+                    )
+                    .update()
+                    .await?
+                }
                 RejectionReasonOp::Set(reason) => {
                     metadata["reason"] = serde_json::Value::String(reason.clone());
-                    sqlx::query(
+                    db::query!(
                         "UPDATE organizers \
-                         SET status = ?, rejection_reason = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? \
-                         WHERE id = ? AND status = ?",
+                         SET status = {next_status_str}, rejection_reason = {reason}, \
+                             reviewed_by = {admin_id}, reviewed_at = {now}, updated_at = {now} \
+                         WHERE id = {organizer_id} AND status = {expected_status_str}"
                     )
-                    .bind(next_status.as_str())
-                    .bind(reason)
-                    .bind(admin_id)
-                    .bind(&now_str)
-                    .bind(&now_str)
-                    .bind(organizer_id)
-                    .bind(expected_status.as_str())
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(laravel::Error::from)?
+                    .update()
+                    .await?
                 }
-                RejectionReasonOp::Keep => sqlx::query(
-                    "UPDATE organizers \
-                         SET status = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? \
-                         WHERE id = ? AND status = ?",
-                )
-                .bind(next_status.as_str())
-                .bind(admin_id)
-                .bind(&now_str)
-                .bind(&now_str)
-                .bind(organizer_id)
-                .bind(expected_status.as_str())
-                .execute(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?,
+                RejectionReasonOp::Keep => {
+                    db::query!(
+                        "UPDATE organizers \
+                         SET status = {next_status_str}, \
+                             reviewed_by = {admin_id}, reviewed_at = {now}, updated_at = {now} \
+                         WHERE id = {organizer_id} AND status = {expected_status_str}"
+                    )
+                    .update()
+                    .await?
+                }
             };
 
-            if updated.rows_affected() != 1 {
+            if updated != 1 {
                 return Err(ModerationError::Validation(invalid_status_msg));
             }
 
             audit::record_in_tx(
-                conn,
                 Some(admin_id),
                 audit_action,
                 "organizer",
@@ -241,7 +240,7 @@ async fn moderate_organizer(cmd: ModerationCommand) -> laravel::Result<()> {
             .await?;
 
             Ok(())
-        })
+        }
     })
     .await;
 

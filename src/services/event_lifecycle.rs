@@ -1,4 +1,4 @@
-use laravel::db::sqlx;
+use laravel::db::{self, col};
 use laravel::errors::Status;
 use laravel::http::UploadedFile;
 use laravel::model::update;
@@ -10,7 +10,7 @@ use crate::domain::unesa::EventStatus;
 use crate::events::EventCancelled;
 use crate::models::{Event, Order, TicketTier};
 use crate::services::audit::{self, AuditContext};
-use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
+use crate::services::db_tx::with_write_tx;
 use crate::workflows::{OrderHoldResolution, hold_token};
 
 pub const MAX_POSTER_BYTES: usize = 2 * 1024 * 1024;
@@ -212,102 +212,105 @@ pub async fn transition_event_status(
         return Ok(event);
     }
 
-    let now_str = format_sqlite_timestamp(laravel::now().timestamp());
+    let now = laravel::now().timestamp();
     let audit_ctx = audit_ctx.cloned();
 
-    let cancelled_order_ids = with_immediate_tx::<Vec<i64>, LifecycleError, _>(move |conn| {
-        Box::pin(async move {
-            let current_event: Option<(i64, String, String, String)> =
-                sqlx::query_as("SELECT organizer_id, title, slug, status FROM events WHERE id = ?")
-                    .bind(event_id)
-                    .fetch_optional(&mut *conn)
-                    .await
-                    .map_err(laravel::Error::from)?;
+    let cancelled_order_ids = with_write_tx::<Vec<i64>, LifecycleError, _, _>(|| {
+        let audit_ctx = audit_ctx.clone();
+        async move {
+            #[derive(db::FromRow)]
+            struct EventCancelRow {
+                organizer_id: i64,
+                title: String,
+                slug: String,
+                status: String,
+            }
 
-            let Some((organizer_id, title, slug, status_raw)) = current_event else {
+            let current_event: Option<EventCancelRow> = db::table("events")
+                .select(["organizer_id", "title", "slug", "status"])
+                .filter(col("id").eq(event_id))
+                .lock_for_update()
+                .first()
+                .await?;
+
+            let Some(current_event) = current_event else {
                 return Err(LifecycleError::NotFound("Event tidak ditemukan.".into()));
             };
 
-            let current: EventStatus = status_raw
+            let current: EventStatus = current_event
+                .status
                 .parse()
                 .map_err(|_| LifecycleError::validation("status", "Status event di basis data tidak valid."))?;
             can_transition_status(current, EventStatus::Cancelled)?;
 
-            let pending_orders: Vec<(i64, i64, i64, Option<i64>)> = sqlx::query_as(
-                "SELECT id, ticket_tier_id, quantity, promo_code_id FROM orders \
-                 WHERE event_id = ? AND status = 'pending'",
-            )
-            .bind(event_id)
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
+            #[derive(db::FromRow)]
+            struct PendingOrderRow {
+                id: i64,
+                ticket_tier_id: i64,
+                quantity: i64,
+                promo_code_id: Option<i64>,
+            }
+
+            let pending_orders: Vec<PendingOrderRow> = db::table("orders")
+                .select(["id", "ticket_tier_id", "quantity", "promo_code_id"])
+                .filter(col("event_id").eq(event_id) & col("status").eq("pending"))
+                .lock_for_update()
+                .get()
+                .await?;
 
             let mut cancelled_order_ids = Vec::new();
-            for (order_id, tier_id, qty, promo_code_id) in pending_orders {
-                let cancelled = sqlx::query(
-                    "UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'pending'",
+            for pending in pending_orders {
+                let order_id = pending.id;
+                let tier_id = pending.ticket_tier_id;
+                let qty = pending.quantity;
+                let cancelled = db::query!(
+                    "UPDATE orders SET status = 'cancelled', updated_at = {now} \
+                     WHERE id = {order_id} AND status = 'pending'"
                 )
-                .bind(&now_str)
-                .bind(order_id)
-                .execute(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+                .update()
+                .await?;
 
-                if cancelled.rows_affected() == 1 {
+                if cancelled == 1 {
                     cancelled_order_ids.push(order_id);
-                    sqlx::query(
-                        "UPDATE ticket_tiers SET reserved_count = reserved_count - ?, updated_at = ? \
-                         WHERE id = ? AND reserved_count >= ?",
+                    db::query!(
+                        "UPDATE ticket_tiers SET reserved_count = reserved_count - {qty}, updated_at = {now} \
+                         WHERE id = {tier_id} AND reserved_count >= {qty}"
                     )
-                    .bind(qty)
-                    .bind(&now_str)
-                    .bind(tier_id)
-                    .bind(qty)
-                    .execute(&mut *conn)
-                    .await
-                    .map_err(laravel::Error::from)?;
+                    .update()
+                    .await?;
 
-                    if let Some(pid) = promo_code_id {
-                        sqlx::query(
-                            "UPDATE promo_codes SET used_count = used_count - 1, updated_at = ? \
-                             WHERE id = ? AND used_count > 0",
+                    if let Some(pid) = pending.promo_code_id {
+                        db::query!(
+                            "UPDATE promo_codes SET used_count = used_count - 1, updated_at = {now} \
+                             WHERE id = {pid} AND used_count > 0"
                         )
-                        .bind(&now_str)
-                        .bind(pid)
-                        .execute(&mut *conn)
-                        .await
-                        .map_err(laravel::Error::from)?;
+                        .update()
+                        .await?;
                     }
                 }
             }
 
-            sqlx::query(
-                "UPDATE tickets SET status = 'cancelled', updated_at = ? WHERE event_id = ? AND status = 'valid'",
+            db::query!(
+                "UPDATE tickets SET status = 'cancelled', updated_at = {now} \
+                 WHERE event_id = {event_id} AND status = 'valid'"
             )
-            .bind(&now_str)
-            .bind(event_id)
-            .execute(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
+            .update()
+            .await?;
 
-            sqlx::query("UPDATE events SET status = 'cancelled', updated_at = ? WHERE id = ?")
-                .bind(&now_str)
-                .bind(event_id)
-                .execute(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+            db::query!("UPDATE events SET status = 'cancelled', updated_at = {now} WHERE id = {event_id}")
+                .update()
+                .await?;
 
             if let Some(ctx) = audit_ctx.as_ref() {
                 audit::record_in_tx(
-                    conn,
                     ctx.actor_user_id,
                     "event.cancel",
                     "event",
                     event_id,
                     serde_json::json!({
-                        "event_title": title,
-                        "event_slug": slug,
-                        "organizer_id": organizer_id,
+                        "event_title": current_event.title,
+                        "event_slug": current_event.slug,
+                        "organizer_id": current_event.organizer_id,
                         "previous_status": current.as_str(),
                         "new_status": "cancelled",
                     }),
@@ -317,7 +320,7 @@ pub async fn transition_event_status(
             }
 
             Ok(cancelled_order_ids)
-        })
+        }
     })
     .await?;
 
@@ -369,23 +372,31 @@ pub async fn update_ticket_tier(
     }
 
     let event_id = event.id;
-    let now_str = format_sqlite_timestamp(laravel::now().timestamp());
-    let sales_start_str = input.sales_start_at.map(format_sqlite_timestamp);
-    let sales_end_str = input.sales_end_at.map(format_sqlite_timestamp);
+    let now = laravel::now().timestamp();
     let audit_ctx = audit_ctx.cloned();
 
-    with_immediate_tx::<(), LifecycleError, _>(move |conn| {
-        Box::pin(async move {
-            let event_row: Option<(String, String)> = sqlx::query_as("SELECT title, status FROM events WHERE id = ?")
-                .bind(event_id)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
-            let Some((event_title, event_status_raw)) = event_row else {
+    with_write_tx::<(), LifecycleError, _, _>(|| {
+        let input = input.clone();
+        let audit_ctx = audit_ctx.clone();
+        async move {
+            #[derive(db::FromRow)]
+            struct EventRow {
+                title: String,
+                status: String,
+            }
+
+            let event_row: Option<EventRow> = db::table("events")
+                .select(["title", "status"])
+                .filter(col("id").eq(event_id))
+                .lock_for_update()
+                .first()
+                .await?;
+            let Some(event_row) = event_row else {
                 return Err(LifecycleError::NotFound("Event tidak ditemukan.".into()));
             };
 
-            let current_event_status: EventStatus = event_status_raw
+            let current_event_status: EventStatus = event_row
+                .status
                 .parse()
                 .map_err(|_| LifecycleError::validation("status", "Status event di basis data tidak valid."))?;
             if current_event_status == EventStatus::Cancelled {
@@ -395,21 +406,26 @@ pub async fn update_ticket_tier(
                 ));
             }
 
-            let tier_row: Option<(i64, i64, i64)> = sqlx::query_as(
-                "SELECT quota, sold_count, reserved_count FROM ticket_tiers WHERE id = ? AND event_id = ?",
-            )
-            .bind(tier_id)
-            .bind(event_id)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
-            let Some((previous_quota, sold_count, reserved_count)) = tier_row else {
+            #[derive(db::FromRow)]
+            struct TierRow {
+                quota: i64,
+                sold_count: i64,
+                reserved_count: i64,
+            }
+
+            let tier_row: Option<TierRow> = db::table("ticket_tiers")
+                .select(["quota", "sold_count", "reserved_count"])
+                .filter(col("id").eq(tier_id) & col("event_id").eq(event_id))
+                .lock_for_update()
+                .first()
+                .await?;
+            let Some(tier_row) = tier_row else {
                 return Err(LifecycleError::NotFound(
                     "Tier tiket tidak ditemukan pada event ini.".into(),
                 ));
             };
 
-            let committed = sold_count + reserved_count;
+            let committed = tier_row.sold_count + tier_row.reserved_count;
             if input.quota < committed {
                 return Err(LifecycleError::validation(
                     "quota",
@@ -419,43 +435,41 @@ pub async fn update_ticket_tier(
                 ));
             }
 
-            sqlx::query(
+            let tier_name = input.name.clone();
+            let tier_desc = input.description.clone();
+            let price_idr = input.price_idr;
+            let quota = input.quota;
+            let max_per_order = input.max_per_order;
+            let sales_start_at = input.sales_start_at;
+            let sales_end_at = input.sales_end_at;
+            let is_active = input.is_active;
+            let sort_order = input.sort_order;
+
+            db::query!(
                 "UPDATE ticket_tiers \
-                 SET name = ?, description = ?, price_idr = ?, quota = ?, max_per_order = ?, \
-                     sales_start_at = ?, sales_end_at = ?, is_active = ?, sort_order = ?, updated_at = ? \
-                 WHERE id = ? AND event_id = ?",
+                 SET name = {tier_name}, description = {tier_desc}, price_idr = {price_idr}, \
+                     quota = {quota}, max_per_order = {max_per_order}, \
+                     sales_start_at = {sales_start_at}, sales_end_at = {sales_end_at}, \
+                     is_active = {is_active}, sort_order = {sort_order}, updated_at = {now} \
+                 WHERE id = {tier_id} AND event_id = {event_id}"
             )
-            .bind(&input.name)
-            .bind(&input.description)
-            .bind(input.price_idr)
-            .bind(input.quota)
-            .bind(input.max_per_order)
-            .bind(&sales_start_str)
-            .bind(&sales_end_str)
-            .bind(i64::from(input.is_active))
-            .bind(input.sort_order)
-            .bind(&now_str)
-            .bind(tier_id)
-            .bind(event_id)
-            .execute(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
+            .update()
+            .await?;
 
             if current_event_status == EventStatus::Published
-                && previous_quota != input.quota
+                && tier_row.quota != input.quota
                 && let Some(ctx) = audit_ctx.as_ref()
             {
                 audit::record_in_tx(
-                    conn,
                     ctx.actor_user_id,
                     "tier.quota_update",
                     "ticket_tier",
                     tier_id,
                     serde_json::json!({
                         "event_id": event_id,
-                        "event_title": event_title,
+                        "event_title": event_row.title,
                         "tier_name": input.name,
-                        "previous_quota": previous_quota,
+                        "previous_quota": tier_row.quota,
                         "new_quota": input.quota,
                     }),
                     ctx.ip.as_deref(),
@@ -464,7 +478,7 @@ pub async fn update_ticket_tier(
             }
 
             Ok(())
-        })
+        }
     })
     .await?;
 

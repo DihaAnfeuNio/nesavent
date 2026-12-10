@@ -1,14 +1,14 @@
 use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 
-use laravel::db::sqlx;
+use laravel::db;
 use laravel::mail::{self, Message};
 use laravel::queue::{Queueable, job};
 use laravel::time::{Dates, Timestamp, ToSpan};
 
 use crate::domain::unesa::{EventStatus, OrganizerStatus, TicketStatus};
 use crate::models::{Event, Ticket, User};
-use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
+use crate::services::db_tx::with_write_tx;
 
 #[derive(Clone, Default, Queueable)]
 pub struct SendEventH1Reminders;
@@ -77,29 +77,25 @@ where
     }
 
     let candidate_ticket_ids: Vec<i64> = tickets.iter().map(|t| t.id).collect();
-    let now_str = format_sqlite_timestamp(now);
 
-    let claimed_ids: HashSet<i64> = with_immediate_tx::<HashSet<i64>, laravel::Error, _>(move |conn| {
-        Box::pin(async move {
+    let claimed_ids: HashSet<i64> = with_write_tx::<HashSet<i64>, laravel::Error, _, _>(|| {
+        let candidate_ticket_ids = &candidate_ticket_ids;
+        async move {
             let mut claimed = HashSet::new();
-            for ticket_id in candidate_ticket_ids {
-                let updated = sqlx::query(
-                    "UPDATE tickets SET reminder_sent_at = ?, updated_at = ? \
-                     WHERE id = ? AND status = 'valid' AND reminder_sent_at IS NULL",
+            for &ticket_id in candidate_ticket_ids {
+                let updated = db::query!(
+                    "UPDATE tickets SET reminder_sent_at = {now}, updated_at = {now} \
+                     WHERE id = {ticket_id} AND status = 'valid' AND reminder_sent_at IS NULL"
                 )
-                .bind(&now_str)
-                .bind(&now_str)
-                .bind(ticket_id)
-                .execute(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+                .update()
+                .await?;
 
-                if updated.rows_affected() == 1 {
+                if updated == 1 {
                     claimed.insert(ticket_id);
                 }
             }
             Ok(claimed)
-        })
+        }
     })
     .await?;
 
@@ -175,19 +171,19 @@ where
     }
 
     if !failed_ticket_ids.is_empty() {
-        let reset_ts = format_sqlite_timestamp(laravel::now().timestamp());
-        with_immediate_tx::<(), laravel::Error, _>(move |conn| {
-            Box::pin(async move {
-                for ticket_id in failed_ticket_ids {
-                    sqlx::query("UPDATE tickets SET reminder_sent_at = NULL, updated_at = ? WHERE id = ?")
-                        .bind(&reset_ts)
-                        .bind(ticket_id)
-                        .execute(&mut *conn)
-                        .await
-                        .map_err(laravel::Error::from)?;
+        let reset_ts = laravel::now().timestamp();
+        with_write_tx::<(), laravel::Error, _, _>(|| {
+            let failed_ticket_ids = &failed_ticket_ids;
+            async move {
+                for &ticket_id in failed_ticket_ids {
+                    db::query!(
+                        "UPDATE tickets SET reminder_sent_at = NULL, updated_at = {reset_ts} WHERE id = {ticket_id}"
+                    )
+                    .update()
+                    .await?;
                 }
                 Ok(())
-            })
+            }
         })
         .await?;
     }

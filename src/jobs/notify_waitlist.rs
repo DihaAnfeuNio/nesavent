@@ -1,13 +1,13 @@
 use std::collections::HashSet;
 
-use laravel::db::sqlx;
+use laravel::db;
 use laravel::mail::{self, Message};
 use laravel::queue::{Queueable, job};
 use laravel::time::{Dates, Timestamp, ToSpan};
 
 use crate::domain::unesa::{EventStatus, OrganizerStatus};
 use crate::models::{Event, EventWaitlist, TicketTier, User};
-use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
+use crate::services::db_tx::with_write_tx;
 
 #[derive(Clone, Queueable)]
 pub struct NotifyWaitlistJob {
@@ -65,29 +65,25 @@ pub async fn notify_waitlist_for_tier(event_id: i64, ticket_tier_id: i64) -> lar
     }
 
     let candidate_ids: Vec<i64> = entries.iter().map(|e| e.id).collect();
-    let now_str = format_sqlite_timestamp(now);
 
-    let claimed_ids: HashSet<i64> = with_immediate_tx::<HashSet<i64>, laravel::Error, _>(move |conn| {
-        Box::pin(async move {
+    let claimed_ids: HashSet<i64> = with_write_tx::<HashSet<i64>, laravel::Error, _, _>(|| {
+        let candidate_ids = &candidate_ids;
+        async move {
             let mut claimed = HashSet::new();
-            for entry_id in candidate_ids {
-                let updated = sqlx::query(
-                    "UPDATE event_waitlists SET notified_at = ?, updated_at = ? \
-                     WHERE id = ? AND notified_at IS NULL",
+            for &entry_id in candidate_ids {
+                let updated = db::query!(
+                    "UPDATE event_waitlists SET notified_at = {now}, updated_at = {now} \
+                     WHERE id = {entry_id} AND notified_at IS NULL"
                 )
-                .bind(&now_str)
-                .bind(&now_str)
-                .bind(entry_id)
-                .execute(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+                .update()
+                .await?;
 
-                if updated.rows_affected() == 1 {
+                if updated == 1 {
                     claimed.insert(entry_id);
                 }
             }
             Ok(claimed)
-        })
+        }
     })
     .await?;
 
@@ -139,19 +135,19 @@ pub async fn notify_waitlist_for_tier(event_id: i64, ticket_tier_id: i64) -> lar
     }
 
     if !failed_ids.is_empty() {
-        let reset_ts = format_sqlite_timestamp(laravel::now().timestamp());
-        with_immediate_tx::<(), laravel::Error, _>(move |conn| {
-            Box::pin(async move {
-                for entry_id in failed_ids {
-                    sqlx::query("UPDATE event_waitlists SET notified_at = NULL, updated_at = ? WHERE id = ?")
-                        .bind(&reset_ts)
-                        .bind(entry_id)
-                        .execute(&mut *conn)
-                        .await
-                        .map_err(laravel::Error::from)?;
+        let reset_ts = laravel::now().timestamp();
+        with_write_tx::<(), laravel::Error, _, _>(|| {
+            let failed_ids = &failed_ids;
+            async move {
+                for &entry_id in failed_ids {
+                    db::query!(
+                        "UPDATE event_waitlists SET notified_at = NULL, updated_at = {reset_ts} WHERE id = {entry_id}"
+                    )
+                    .update()
+                    .await?;
                 }
                 Ok(())
-            })
+            }
         })
         .await?;
     }

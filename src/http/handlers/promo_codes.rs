@@ -1,14 +1,15 @@
-use laravel::db::{self, sqlx};
+use laravel::db::{self, col};
 use laravel::inertia;
 use laravel::model::create;
 use laravel::prelude::*;
+use laravel::time::Timestamp;
 use laravel::validation::{Sometimes, ValidRequest};
 
 use crate::domain::unesa::{EventStatus, PromoDiscountType};
 use crate::http::handlers::organizer_events::{parse_optional_timestamp, require_event_mutator_organizer};
 use crate::models::{Event, PromoCode, User};
 use crate::services::audit;
-use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
+use crate::services::db_tx::with_write_tx;
 
 const fn default_is_active() -> bool {
     true
@@ -148,21 +149,22 @@ pub async fn update(
     if event.status == EventStatus::Cancelled {
         laravel::validation::invalid!(promo => "Kode promo pada event yang sudah dibatalkan tidak dapat diubah.");
     }
-    let parsed_expires_patch: Option<Option<String>> = match form.expires_at {
+    let parsed_expires_patch: Option<Option<Timestamp>> = match form.expires_at {
         Sometimes::Missing => None,
         Sometimes::Present(None) => Some(None),
         Sometimes::Present(Some(raw)) => {
             let ts = parse_optional_timestamp("expires_at", Some(&raw))?;
-            Some(ts.map(format_sqlite_timestamp))
+            Some(ts)
         }
     };
 
-    let now_str = format_sqlite_timestamp(laravel::now().timestamp());
+    let now = laravel::now().timestamp();
     let promo_id = promo.id;
     let event_id = event.id;
     let requested_active = form.is_active;
     let requested_max_uses = form.max_uses;
 
+    #[derive(Debug)]
     enum UpdateErr {
         NotFound,
         MaxUsesTooLow(i64),
@@ -175,54 +177,49 @@ pub async fn update(
         }
     }
 
-    let outcome = with_immediate_tx::<(bool, i64), UpdateErr, _>(move |conn| {
-        Box::pin(async move {
-            let row: Option<(i64, i64, i64, Option<String>)> = sqlx::query_as(
-                "SELECT used_count, max_uses, is_active, expires_at \
-                 FROM promo_codes WHERE id = ? AND event_id = ?",
-            )
-            .bind(promo_id)
-            .bind(event_id)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
+    let outcome = with_write_tx::<(bool, i64), UpdateErr, _, _>(|| async {
+        #[derive(db::FromRow)]
+        struct PromoRow {
+            used_count: i64,
+            max_uses: i64,
+            is_active: bool,
+            expires_at: Option<Timestamp>,
+        }
 
-            let Some((used_count, cur_max_uses, cur_active, cur_expires_at)) = row else {
-                return Err(UpdateErr::NotFound);
-            };
+        let row: Option<PromoRow> = db::table("promo_codes")
+            .select(["used_count", "max_uses", "is_active", "expires_at"])
+            .filter(col("id").eq(promo_id) & col("event_id").eq(event_id))
+            .lock_for_update()
+            .first()
+            .await?;
 
-            let next_active = requested_active.unwrap_or(cur_active == 1);
-            let next_max_uses = requested_max_uses.unwrap_or(cur_max_uses);
-            if next_max_uses < used_count {
-                return Err(UpdateErr::MaxUsesTooLow(used_count));
-            }
-            let next_expires_at = match parsed_expires_patch {
-                None => cur_expires_at,
-                Some(explicit) => explicit,
-            };
+        let Some(row) = row else {
+            return Err(UpdateErr::NotFound);
+        };
 
-            let updated = sqlx::query(
-                "UPDATE promo_codes \
-                 SET is_active = ?, max_uses = ?, expires_at = ?, updated_at = ? \
-                 WHERE id = ? AND event_id = ? AND used_count <= ?",
-            )
-            .bind(i64::from(next_active))
-            .bind(next_max_uses)
-            .bind(next_expires_at)
-            .bind(&now_str)
-            .bind(promo_id)
-            .bind(event_id)
-            .bind(next_max_uses)
-            .execute(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
+        let next_active = requested_active.unwrap_or(row.is_active);
+        let next_max_uses = requested_max_uses.unwrap_or(row.max_uses);
+        if next_max_uses < row.used_count {
+            return Err(UpdateErr::MaxUsesTooLow(row.used_count));
+        }
+        let next_expires_at = match parsed_expires_patch {
+            None => row.expires_at,
+            Some(explicit) => explicit,
+        };
 
-            if updated.rows_affected() != 1 {
-                return Err(UpdateErr::MaxUsesTooLow(used_count));
-            }
+        let updated = db::query!(
+            "UPDATE promo_codes \
+             SET is_active = {next_active}, max_uses = {next_max_uses}, expires_at = {next_expires_at}, updated_at = {now} \
+             WHERE id = {promo_id} AND event_id = {event_id} AND used_count <= {next_max_uses}"
+        )
+        .update()
+        .await?;
 
-            Ok((next_active, next_max_uses))
-        })
+        if updated != 1 {
+            return Err(UpdateErr::MaxUsesTooLow(row.used_count));
+        }
+
+        Ok((next_active, next_max_uses))
     })
     .await;
 
@@ -281,32 +278,26 @@ pub async fn destroy(
         NotFound,
     }
 
-    let outcome = with_immediate_tx::<DeleteOutcome, laravel::Error, _>(move |conn| {
-        Box::pin(async move {
-            let deleted = sqlx::query("DELETE FROM promo_codes WHERE id = ? AND event_id = ? AND used_count = 0")
-                .bind(promo_id)
-                .bind(event_id)
-                .execute(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+    let outcome = with_write_tx::<DeleteOutcome, laravel::Error, _, _>(|| async {
+        let deleted =
+            db::query!("DELETE FROM promo_codes WHERE id = {promo_id} AND event_id = {event_id} AND used_count = 0")
+                .delete()
+                .await?;
 
-            if deleted.rows_affected() == 1 {
-                return Ok(DeleteOutcome::Deleted);
-            }
+        if deleted == 1 {
+            return Ok(DeleteOutcome::Deleted);
+        }
 
-            let exists: Option<(i64,)> = sqlx::query_as("SELECT id FROM promo_codes WHERE id = ? AND event_id = ?")
-                .bind(promo_id)
-                .bind(event_id)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+        let exists = db::table("promo_codes")
+            .filter(col("id").eq(promo_id) & col("event_id").eq(event_id))
+            .exists()
+            .await?;
 
-            if exists.is_some() {
-                Ok(DeleteOutcome::InUse)
-            } else {
-                Ok(DeleteOutcome::NotFound)
-            }
-        })
+        if exists {
+            Ok(DeleteOutcome::InUse)
+        } else {
+            Ok(DeleteOutcome::NotFound)
+        }
     })
     .await?;
 

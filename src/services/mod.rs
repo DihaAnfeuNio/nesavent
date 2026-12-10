@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod certificates;
 pub mod checkin;
+pub mod db_tx;
 pub mod event_lifecycle;
 pub mod exports;
 pub mod ordering;
