@@ -17,6 +17,7 @@ export default function Show({
     status_banner,
     can_checkout,
     user_unesa_eligible,
+    waitlisted_tier_ids = [],
 }: {
     event: PublicEventDetail;
     organizer: PublicOrganizerSummary;
@@ -24,6 +25,7 @@ export default function Show({
     status_banner: string | null;
     can_checkout: boolean;
     user_unesa_eligible: boolean;
+    waitlisted_tier_ids?: number[];
 }) {
     const imgUrl = posterUrl(event.poster_path);
 
@@ -158,6 +160,7 @@ export default function Show({
                             tiers={tiers}
                             canCheckout={can_checkout}
                             userUnesaEligible={user_unesa_eligible}
+                            waitlistedTierIds={waitlisted_tier_ids}
                         />
                     </div>
                 </div>

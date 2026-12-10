@@ -1,17 +1,45 @@
 import { Link, router, useForm, usePage } from '@inertiajs/react';
-import { AlertTriangle, ArrowLeft, Ban, CheckCircle2, Edit3, Lock, Plus, QrCode, Rocket, Trash2 } from 'lucide-react';
+import {
+    AlertTriangle,
+    ArrowLeft,
+    Ban,
+    CheckCircle2,
+    Edit3,
+    Lock,
+    Plus,
+    QrCode,
+    Rocket,
+    Tag,
+    Trash2,
+} from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { AudienceBadge, CampusBadge, EventStatusBadge } from '@/components/unesa/CampusBadge';
 import { DashboardLayout } from '@/layouts/DashboardLayout';
-import { formatDateRangeId, formatRupiah } from '@/lib/format';
-import type { OrganizerEventModel, OrganizerMemberRole, SharedPageProps, TicketTierModel } from '@/types/nesavent';
+import { formatCompactDateTimeId, formatDateRangeId, formatRupiah, toDatetimeLocalValue } from '@/lib/format';
+import type {
+    OrganizerEventModel,
+    OrganizerMemberRole,
+    PromoCodeModel,
+    PromoDiscountType,
+    SharedPageProps,
+    TicketTierModel,
+} from '@/types/nesavent';
+
+function formatPromoDiscount(promo: PromoCodeModel): string {
+    if (promo.discount_type === 'percent') {
+        return `${promo.discount_value}%`;
+    }
+    return formatRupiah(promo.discount_value);
+}
 
 export default function Show({
     event,
@@ -26,9 +54,12 @@ export default function Show({
     const pageErrors = page.props.errors ?? {};
     const activeRole = member_role ?? page.props.auth?.organizer?.member_role ?? 'owner';
     const canManageEvents = activeRole === 'owner' || activeRole === 'manager';
+    const canMutate = !is_suspended && canManageEvents && event.status !== 'cancelled';
 
     const [cancelOpen, setCancelOpen] = useState(false);
     const [editingTier, setEditingTier] = useState<TicketTierModel | null>(null);
+    const [editingPromo, setEditingPromo] = useState<PromoCodeModel | null>(null);
+    const [busyPromoId, setBusyPromoId] = useState<number | null>(null);
 
     const tierForm = useForm({
         name: '',
@@ -36,6 +67,8 @@ export default function Show({
         price_idr: 0,
         quota: 50,
         max_per_order: 4,
+        sales_start_at: '',
+        sales_end_at: '',
         is_active: true,
     });
 
@@ -45,10 +78,35 @@ export default function Show({
         price_idr: 0,
         quota: 50,
         max_per_order: 4,
+        sales_start_at: '',
+        sales_end_at: '',
+        is_active: true,
+    });
+
+    const promoForm = useForm<{
+        code: string;
+        discount_type: PromoDiscountType;
+        discount_value: number;
+        max_uses: number;
+        expires_at: string;
+        is_active: boolean;
+    }>({
+        code: '',
+        discount_type: 'fixed_idr',
+        discount_value: 10000,
+        max_uses: 50,
+        expires_at: '',
+        is_active: true,
+    });
+
+    const editPromoForm = useForm({
+        max_uses: 50,
+        expires_at: '',
         is_active: true,
     });
 
     const tiers = event.ticket_tiers ?? [];
+    const promos = event.promo_codes ?? [];
     const ordersCount = event.orders?.length ?? 0;
 
     const handleCreateTier = (e: FormEvent) => {
@@ -59,6 +117,8 @@ export default function Show({
             price_idr: Number(d.price_idr),
             quota: Number(d.quota),
             max_per_order: Number(d.max_per_order),
+            sales_start_at: d.sales_start_at.trim() === '' ? null : new Date(d.sales_start_at).toISOString(),
+            sales_end_at: d.sales_end_at.trim() === '' ? null : new Date(d.sales_end_at).toISOString(),
         }));
         tierForm.post(`/organizer/events/${event.slug}/tiers`, {
             preserveScroll: true,
@@ -74,6 +134,8 @@ export default function Show({
             price_idr: tier.price_idr,
             quota: tier.quota,
             max_per_order: tier.max_per_order,
+            sales_start_at: toDatetimeLocalValue(tier.sales_start_at),
+            sales_end_at: toDatetimeLocalValue(tier.sales_end_at),
             is_active: tier.is_active,
         });
     };
@@ -87,6 +149,8 @@ export default function Show({
             price_idr: Number(d.price_idr),
             quota: Number(d.quota),
             max_per_order: Number(d.max_per_order),
+            sales_start_at: d.sales_start_at.trim() === '' ? null : new Date(d.sales_start_at).toISOString(),
+            sales_end_at: d.sales_end_at.trim() === '' ? null : new Date(d.sales_end_at).toISOString(),
         }));
         editTierForm.patch(`/organizer/events/${event.slug}/tiers/${editingTier.id}`, {
             preserveScroll: true,
@@ -96,6 +160,64 @@ export default function Show({
 
     const handleDeleteTier = (tier: TicketTierModel) => {
         router.delete(`/organizer/events/${event.slug}/tiers/${tier.id}`, { preserveScroll: true });
+    };
+
+    const handleCreatePromo = (e: FormEvent) => {
+        e.preventDefault();
+        promoForm.transform((d) => ({
+            ...d,
+            code: d.code.trim().toUpperCase(),
+            discount_value: Number(d.discount_value),
+            max_uses: Number(d.max_uses),
+            expires_at: d.expires_at.trim() === '' ? null : new Date(d.expires_at).toISOString(),
+        }));
+        promoForm.post(`/organizer/events/${event.slug}/promos`, {
+            preserveScroll: true,
+            onSuccess: () => promoForm.reset(),
+        });
+    };
+
+    const openEditPromo = (promo: PromoCodeModel) => {
+        setEditingPromo(promo);
+        editPromoForm.setData({
+            max_uses: promo.max_uses,
+            expires_at: toDatetimeLocalValue(promo.expires_at),
+            is_active: promo.is_active,
+        });
+    };
+
+    const handleUpdatePromo = (e: FormEvent) => {
+        e.preventDefault();
+        if (!editingPromo) return;
+        editPromoForm.transform((d) => ({
+            ...d,
+            max_uses: Number(d.max_uses),
+            expires_at: d.expires_at.trim() === '' ? null : new Date(d.expires_at).toISOString(),
+        }));
+        editPromoForm.patch(`/organizer/events/${event.slug}/promos/${editingPromo.id}`, {
+            preserveScroll: true,
+            onSuccess: () => setEditingPromo(null),
+        });
+    };
+
+    const handleTogglePromo = (promo: PromoCodeModel) => {
+        setBusyPromoId(promo.id);
+        router.patch(
+            `/organizer/events/${event.slug}/promos/${promo.id}`,
+            { is_active: !promo.is_active },
+            {
+                preserveScroll: true,
+                onFinish: () => setBusyPromoId(null),
+            },
+        );
+    };
+
+    const handleDeletePromo = (promo: PromoCodeModel) => {
+        setBusyPromoId(promo.id);
+        router.delete(`/organizer/events/${event.slug}/promos/${promo.id}`, {
+            preserveScroll: true,
+            onFinish: () => setBusyPromoId(null),
+        });
     };
 
     const transitionStatus = (status: 'published' | 'closed' | 'cancelled') => {
@@ -113,14 +235,14 @@ export default function Show({
         router.delete(`/organizer/events/${event.slug}`);
     };
 
-    const statusError = pageErrors.status || pageErrors.tier || pageErrors.quota;
+    const statusError = pageErrors.status || pageErrors.tier || pageErrors.quota || pageErrors.promo;
 
     return (
         <DashboardLayout title={event.title} mode="organizer">
             <div className="flex flex-col gap-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <Link href="/organizer" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
-                        <ArrowLeft className="size-4" />
+                        <ArrowLeft className="size-4" aria-hidden="true" />
                         Semua Event
                     </Link>
 
@@ -131,7 +253,7 @@ export default function Show({
                                     href={`/organizer/events/${event.slug}/edit`}
                                     className={buttonVariants({ variant: 'outline', size: 'sm' })}
                                 >
-                                    <Edit3 className="size-4" />
+                                    <Edit3 className="size-4" aria-hidden="true" />
                                     Edit Info Event
                                 </Link>
                             )}
@@ -140,7 +262,7 @@ export default function Show({
                                     href={`/organizer/events/${event.slug}/check-in`}
                                     className={buttonVariants({ variant: 'gold', size: 'sm' })}
                                 >
-                                    <QrCode className="size-4" />
+                                    <QrCode className="size-4" aria-hidden="true" />
                                     Scanner Check-in
                                 </Link>
                             )}
@@ -155,8 +277,8 @@ export default function Show({
                             <AlertTitle>Mode Petugas Check-in (Baca-Saja)</AlertTitle>
                             <AlertDescription>
                                 Anda dapat meninjau detail acara dan membuka Scanner Check-in. Perubahan info event,
-                                status publikasi, dan tier tiket hanya dapat dilakukan oleh Ketua Panitia atau Manajer
-                                Event.
+                                status publikasi, tier tiket, dan kode promo hanya dapat dilakukan oleh Ketua Panitia
+                                atau Manajer Event.
                             </AlertDescription>
                         </div>
                     </Alert>
@@ -164,11 +286,12 @@ export default function Show({
 
                 {is_suspended && (
                     <Alert variant="destructive">
-                        <AlertTriangle />
+                        <AlertTriangle aria-hidden="true" />
                         <div className="flex flex-col gap-1">
                             <AlertTitle>Akun Organizer Ditangguhkan</AlertTitle>
                             <AlertDescription>
-                                Pengelolaan status dan tier tiket dinonaktifkan sementara dalam mode baca-saja.
+                                Pengelolaan status, tier tiket, dan kode promo dinonaktifkan sementara dalam mode
+                                baca-saja.
                             </AlertDescription>
                         </div>
                     </Alert>
@@ -176,7 +299,7 @@ export default function Show({
 
                 {statusError && (
                     <Alert variant="destructive">
-                        <AlertTriangle />
+                        <AlertTriangle aria-hidden="true" />
                         <div className="flex flex-col gap-1">
                             <AlertTitle>Aksi Tidak Dapat Diproses</AlertTitle>
                             <AlertDescription>{statusError}</AlertDescription>
@@ -194,7 +317,7 @@ export default function Show({
                             </div>
                             <CardTitle>{event.title}</CardTitle>
                             <CardDescription className="mt-1">
-                                {formatDateRangeId(event.start_at, event.end_at)} • {event.venue_name}
+                                {formatDateRangeId(event.start_at, event.end_at)} · {event.venue_name}
                             </CardDescription>
                         </div>
 
@@ -202,25 +325,25 @@ export default function Show({
                             <div className="flex flex-wrap gap-2">
                                 {(event.status === 'draft' || event.status === 'closed') && (
                                     <Button variant="default" size="sm" onClick={() => transitionStatus('published')}>
-                                        <Rocket data-icon="inline-start" />
+                                        <Rocket data-icon="inline-start" aria-hidden="true" />
                                         {event.status === 'closed' ? 'Buka Kembali Penjualan' : 'Publikasikan Event'}
                                     </Button>
                                 )}
                                 {event.status === 'published' && (
                                     <Button variant="secondary" size="sm" onClick={() => transitionStatus('closed')}>
-                                        <Lock data-icon="inline-start" />
+                                        <Lock data-icon="inline-start" aria-hidden="true" />
                                         Tutup Penjualan
                                     </Button>
                                 )}
                                 {(event.status === 'published' || event.status === 'closed') && (
                                     <Button variant="destructive" size="sm" onClick={() => setCancelOpen(true)}>
-                                        <Ban data-icon="inline-start" />
+                                        <Ban data-icon="inline-start" aria-hidden="true" />
                                         Batalkan Event
                                     </Button>
                                 )}
                                 {event.status === 'draft' && ordersCount === 0 && (
                                     <Button variant="outline" size="sm" onClick={handleDestroyDraft}>
-                                        <Trash2 data-icon="inline-start" />
+                                        <Trash2 data-icon="inline-start" aria-hidden="true" />
                                         Hapus Draf
                                     </Button>
                                 )}
@@ -233,7 +356,8 @@ export default function Show({
                     <CardHeader>
                         <CardTitle>Tier Tiket &amp; Kuota</CardTitle>
                         <CardDescription>
-                            Atur kategori tiket gratis atau berbayar beserta kuota dan batas maksimal per akun.
+                            Atur kategori tiket gratis atau berbayar beserta jadwal penjualan (opsional), kuota, dan
+                            batas maksimal per akun.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="flex flex-col gap-6">
@@ -260,7 +384,23 @@ export default function Show({
                                 ) : (
                                     tiers.map((tier) => (
                                         <TableRow key={tier.id}>
-                                            <TableCell className="font-bold text-foreground">{tier.name}</TableCell>
+                                            <TableCell>
+                                                <div className="flex flex-col gap-0.5">
+                                                    <span className="font-bold text-foreground">{tier.name}</span>
+                                                    {(tier.sales_start_at || tier.sales_end_at) && (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            Jadwal:{' '}
+                                                            {tier.sales_start_at
+                                                                ? formatCompactDateTimeId(tier.sales_start_at)
+                                                                : 'Segera'}{' '}
+                                                            s.d.{' '}
+                                                            {tier.sales_end_at
+                                                                ? formatCompactDateTimeId(tier.sales_end_at)
+                                                                : 'Selesai acara'}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </TableCell>
                                             <TableCell className="font-semibold text-primary">
                                                 {formatRupiah(tier.price_idr)}
                                             </TableCell>
@@ -271,14 +411,14 @@ export default function Show({
                                             <TableCell>
                                                 {tier.is_active ? (
                                                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                                                        <CheckCircle2 className="size-3.5" /> Aktif
+                                                        <CheckCircle2 className="size-3.5" aria-hidden="true" /> Aktif
                                                     </span>
                                                 ) : (
                                                     <span className="text-xs text-muted-foreground">Nonaktif</span>
                                                 )}
                                             </TableCell>
                                             <TableCell className="text-right">
-                                                {!is_suspended && canManageEvents && event.status !== 'cancelled' && (
+                                                {canMutate && (
                                                     <div className="inline-flex gap-2">
                                                         <Button
                                                             variant="outline"
@@ -306,7 +446,7 @@ export default function Show({
                             </TableBody>
                         </Table>
 
-                        {!is_suspended && canManageEvents && event.status !== 'cancelled' && (
+                        {canMutate && (
                             <form
                                 onSubmit={handleCreateTier}
                                 className="flex flex-col gap-4 rounded-xl border border-border bg-muted/40 p-4"
@@ -320,7 +460,7 @@ export default function Show({
                                             required
                                             value={tierForm.data.name}
                                             onChange={(e) => tierForm.setData('name', e.target.value)}
-                                            placeholder="Gratis UNESA / Presale / VIP"
+                                            placeholder="Gratis UNESA / Early Bird / VIP"
                                         />
                                         <FieldError message={tierForm.errors.name} />
                                     </Field>
@@ -360,7 +500,7 @@ export default function Show({
                                             placeholder="Termasuk sertifikat & konsumsi"
                                         />
                                     </Field>
-                                    <Field>
+                                    <Field invalid={Boolean(tierForm.errors.max_per_order)}>
                                         <FieldLabel htmlFor="tier-max">Maks. per Akun</FieldLabel>
                                         <Input
                                             id="tier-max"
@@ -370,13 +510,311 @@ export default function Show({
                                             value={tierForm.data.max_per_order}
                                             onChange={(e) => tierForm.setData('max_per_order', Number(e.target.value))}
                                         />
+                                        <FieldError message={tierForm.errors.max_per_order} />
+                                    </Field>
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                    <Field invalid={Boolean(tierForm.errors.sales_start_at)}>
+                                        <FieldLabel htmlFor="tier-sales-start">Mulai Penjualan (Opsional)</FieldLabel>
+                                        <Input
+                                            id="tier-sales-start"
+                                            type="datetime-local"
+                                            value={tierForm.data.sales_start_at}
+                                            onChange={(e) => tierForm.setData('sales_start_at', e.target.value)}
+                                        />
+                                        <FieldDescription>
+                                            Kosongkan jika tier langsung dibuka saat event tayang.
+                                        </FieldDescription>
+                                        <FieldError message={tierForm.errors.sales_start_at} />
+                                    </Field>
+                                    <Field invalid={Boolean(tierForm.errors.sales_end_at)}>
+                                        <FieldLabel htmlFor="tier-sales-end">Akhir Penjualan (Opsional)</FieldLabel>
+                                        <Input
+                                            id="tier-sales-end"
+                                            type="datetime-local"
+                                            value={tierForm.data.sales_end_at}
+                                            onChange={(e) => tierForm.setData('sales_end_at', e.target.value)}
+                                        />
+                                        <FieldDescription>
+                                            Cocok untuk membatasi periode tiket Early Bird atau Presale.
+                                        </FieldDescription>
+                                        <FieldError message={tierForm.errors.sales_end_at} />
                                     </Field>
                                 </div>
 
                                 <div>
                                     <Button type="submit" variant="default" disabled={tierForm.processing}>
-                                        <Plus data-icon="inline-start" />
+                                        <Plus data-icon="inline-start" aria-hidden="true" />
                                         {tierForm.processing ? 'Menambahkan...' : 'Tambah Tier Tiket'}
+                                    </Button>
+                                </div>
+                            </form>
+                        )}
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                            <Tag className="size-5 text-primary" aria-hidden="true" />
+                            Kode Voucher &amp; Promo
+                        </CardTitle>
+                        <CardDescription>
+                            Kelola kode diskon nominal (Rp) atau persentase (%) dengan batas pemakaian otomatis untuk
+                            tier berbayar.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-6">
+                        {promos.length === 0 ? (
+                            <div className="rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center">
+                                <p className="text-sm font-semibold text-foreground">
+                                    Belum ada kode promo untuk event ini.
+                                </p>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    {canMutate
+                                        ? 'Buat kode promo di bawah untuk memberikan potongan harga bagi peserta.'
+                                        : 'Panitia pengelola belum menambahkan kode promo.'}
+                                </p>
+                            </div>
+                        ) : (
+                            <>
+                                {/* Mobile stacked promo cards (< 640px) */}
+                                <div className="flex flex-col gap-3 sm:hidden">
+                                    {promos.map((promo) => {
+                                        const isBusy = busyPromoId === promo.id;
+                                        return (
+                                            <div
+                                                key={promo.id}
+                                                className="flex flex-col gap-3 rounded-xl border border-border bg-background p-4"
+                                            >
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div className="flex flex-col gap-1">
+                                                        <span className="font-mono text-sm font-bold text-foreground">
+                                                            {promo.code}
+                                                        </span>
+                                                        <span className="text-sm font-semibold text-primary">
+                                                            Potongan {formatPromoDiscount(promo)}
+                                                        </span>
+                                                    </div>
+                                                    <Badge variant={promo.is_active ? 'success' : 'outline'}>
+                                                        {promo.is_active ? 'Aktif' : 'Nonaktif'}
+                                                    </Badge>
+                                                </div>
+                                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                                                    <span className="font-mono">
+                                                        Terpakai {promo.used_count} / {promo.max_uses}
+                                                    </span>
+                                                    <span>
+                                                        {promo.expires_at
+                                                            ? `Hingga ${formatCompactDateTimeId(promo.expires_at)}`
+                                                            : 'Tanpa batas waktu'}
+                                                    </span>
+                                                </div>
+                                                {canMutate && (
+                                                    <div className="flex flex-col gap-2 border-t border-border pt-3">
+                                                        <div className="grid grid-cols-2 gap-2">
+                                                            <Button
+                                                                variant="outline"
+                                                                className="h-11"
+                                                                disabled={isBusy}
+                                                                onClick={() => handleTogglePromo(promo)}
+                                                            >
+                                                                {promo.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                                                            </Button>
+                                                            <Button
+                                                                variant="outline"
+                                                                className="h-11"
+                                                                disabled={isBusy}
+                                                                onClick={() => openEditPromo(promo)}
+                                                            >
+                                                                Ubah
+                                                            </Button>
+                                                        </div>
+                                                        {promo.used_count === 0 && (
+                                                            <Button
+                                                                variant="ghost"
+                                                                className="h-11 text-destructive hover:text-destructive"
+                                                                disabled={isBusy}
+                                                                onClick={() => handleDeletePromo(promo)}
+                                                            >
+                                                                <Trash2 data-icon="inline-start" aria-hidden="true" />
+                                                                Hapus Kode Promo
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Tablet & desktop promo table (>= 640px) */}
+                                <div className="hidden sm:block">
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow>
+                                                <TableHead>Kode</TableHead>
+                                                <TableHead>Potongan</TableHead>
+                                                <TableHead>Kuota Terpakai</TableHead>
+                                                <TableHead>Kedaluwarsa</TableHead>
+                                                <TableHead>Status</TableHead>
+                                                <TableHead className="text-right">Aksi</TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {promos.map((promo) => {
+                                                const isBusy = busyPromoId === promo.id;
+                                                return (
+                                                    <TableRow key={promo.id}>
+                                                        <TableCell className="font-mono font-bold text-foreground">
+                                                            {promo.code}
+                                                        </TableCell>
+                                                        <TableCell className="font-semibold text-primary">
+                                                            {formatPromoDiscount(promo)}
+                                                        </TableCell>
+                                                        <TableCell className="font-mono text-xs">
+                                                            {promo.used_count} / {promo.max_uses}
+                                                        </TableCell>
+                                                        <TableCell className="text-xs text-muted-foreground">
+                                                            {promo.expires_at
+                                                                ? formatCompactDateTimeId(promo.expires_at)
+                                                                : 'Tanpa batas waktu'}
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            <Badge variant={promo.is_active ? 'success' : 'outline'}>
+                                                                {promo.is_active ? 'Aktif' : 'Nonaktif'}
+                                                            </Badge>
+                                                        </TableCell>
+                                                        <TableCell className="text-right">
+                                                            {canMutate && (
+                                                                <div className="inline-flex gap-2">
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        disabled={isBusy}
+                                                                        onClick={() => handleTogglePromo(promo)}
+                                                                    >
+                                                                        {promo.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                                                                    </Button>
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        disabled={isBusy}
+                                                                        onClick={() => openEditPromo(promo)}
+                                                                    >
+                                                                        Ubah
+                                                                    </Button>
+                                                                    {promo.used_count === 0 && (
+                                                                        <Button
+                                                                            variant="ghost"
+                                                                            size="sm"
+                                                                            disabled={isBusy}
+                                                                            onClick={() => handleDeletePromo(promo)}
+                                                                            className="text-destructive hover:text-destructive"
+                                                                        >
+                                                                            Hapus
+                                                                        </Button>
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                        </TableCell>
+                                                    </TableRow>
+                                                );
+                                            })}
+                                        </TableBody>
+                                    </Table>
+                                </div>
+                            </>
+                        )}
+
+                        {canMutate && (
+                            <form
+                                onSubmit={handleCreatePromo}
+                                className="flex flex-col gap-4 rounded-xl border border-border bg-muted/40 p-4"
+                            >
+                                <p className="text-sm font-bold text-foreground">Buat Kode Promo Baru</p>
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                                    <Field invalid={Boolean(promoForm.errors.code)}>
+                                        <FieldLabel htmlFor="promo-code">Kode Promo</FieldLabel>
+                                        <Input
+                                            id="promo-code"
+                                            required
+                                            value={promoForm.data.code}
+                                            onChange={(e) => promoForm.setData('code', e.target.value.toUpperCase())}
+                                            placeholder="EARLYBIRD25"
+                                            className="font-mono uppercase"
+                                            maxLength={40}
+                                        />
+                                        <FieldError message={promoForm.errors.code} />
+                                    </Field>
+                                    <Field invalid={Boolean(promoForm.errors.discount_type)}>
+                                        <FieldLabel htmlFor="promo-type">Tipe Potongan</FieldLabel>
+                                        <Select
+                                            id="promo-type"
+                                            value={promoForm.data.discount_type}
+                                            onChange={(e) =>
+                                                promoForm.setData('discount_type', e.target.value as PromoDiscountType)
+                                            }
+                                        >
+                                            <option value="fixed_idr">Potongan Nominal (Rp)</option>
+                                            <option value="percent">Persentase (%)</option>
+                                        </Select>
+                                        <FieldError message={promoForm.errors.discount_type} />
+                                    </Field>
+                                    <Field invalid={Boolean(promoForm.errors.discount_value)}>
+                                        <FieldLabel htmlFor="promo-value">
+                                            {promoForm.data.discount_type === 'percent'
+                                                ? 'Persentase (1-100%)'
+                                                : 'Nominal Potongan (Rp)'}
+                                        </FieldLabel>
+                                        <Input
+                                            id="promo-value"
+                                            type="number"
+                                            min={1}
+                                            max={promoForm.data.discount_type === 'percent' ? 100 : undefined}
+                                            required
+                                            value={promoForm.data.discount_value}
+                                            onChange={(e) =>
+                                                promoForm.setData('discount_value', Number(e.target.value))
+                                            }
+                                        />
+                                        <FieldError message={promoForm.errors.discount_value} />
+                                    </Field>
+                                    <Field invalid={Boolean(promoForm.errors.max_uses)}>
+                                        <FieldLabel htmlFor="promo-max-uses">Batas Pemakaian</FieldLabel>
+                                        <Input
+                                            id="promo-max-uses"
+                                            type="number"
+                                            min={1}
+                                            required
+                                            value={promoForm.data.max_uses}
+                                            onChange={(e) => promoForm.setData('max_uses', Number(e.target.value))}
+                                        />
+                                        <FieldError message={promoForm.errors.max_uses} />
+                                    </Field>
+                                </div>
+
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                    <Field invalid={Boolean(promoForm.errors.expires_at)}>
+                                        <FieldLabel htmlFor="promo-expires-at">Berlaku Hingga (Opsional)</FieldLabel>
+                                        <Input
+                                            id="promo-expires-at"
+                                            type="datetime-local"
+                                            value={promoForm.data.expires_at}
+                                            onChange={(e) => promoForm.setData('expires_at', e.target.value)}
+                                        />
+                                        <FieldDescription>
+                                            Kosongkan jika kode promo berlaku selama kuota masih tersedia.
+                                        </FieldDescription>
+                                        <FieldError message={promoForm.errors.expires_at} />
+                                    </Field>
+                                </div>
+
+                                <div>
+                                    <Button type="submit" variant="gold" disabled={promoForm.processing}>
+                                        <Plus data-icon="inline-start" aria-hidden="true" />
+                                        {promoForm.processing ? 'Menyimpan...' : 'Tambah Kode Promo'}
                                     </Button>
                                 </div>
                             </form>
@@ -454,6 +892,43 @@ export default function Show({
                                 onChange={(e) => editTierForm.setData('max_per_order', Number(e.target.value))}
                             />
                         </Field>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <Field invalid={Boolean(editTierForm.errors.sales_start_at)}>
+                                <FieldLabel htmlFor="edit-tier-sales-start">Mulai Penjualan (Opsional)</FieldLabel>
+                                <Input
+                                    id="edit-tier-sales-start"
+                                    type="datetime-local"
+                                    value={editTierForm.data.sales_start_at}
+                                    onChange={(e) => editTierForm.setData('sales_start_at', e.target.value)}
+                                />
+                                <FieldError message={editTierForm.errors.sales_start_at} />
+                            </Field>
+                            <Field invalid={Boolean(editTierForm.errors.sales_end_at)}>
+                                <FieldLabel htmlFor="edit-tier-sales-end">Akhir Penjualan (Opsional)</FieldLabel>
+                                <Input
+                                    id="edit-tier-sales-end"
+                                    type="datetime-local"
+                                    value={editTierForm.data.sales_end_at}
+                                    onChange={(e) => editTierForm.setData('sales_end_at', e.target.value)}
+                                />
+                                <FieldError message={editTierForm.errors.sales_end_at} />
+                            </Field>
+                        </div>
+                        {(editTierForm.data.sales_start_at || editTierForm.data.sales_end_at) && (
+                            <div>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => {
+                                        editTierForm.setData('sales_start_at', '');
+                                        editTierForm.setData('sales_end_at', '');
+                                    }}
+                                >
+                                    Kosongkan Jadwal Penjualan
+                                </Button>
+                            </div>
+                        )}
                         <label className="flex cursor-pointer items-center gap-2 text-sm">
                             <input
                                 type="checkbox"
@@ -469,6 +944,78 @@ export default function Show({
                             Batal
                         </Button>
                         <Button type="submit" disabled={editTierForm.processing}>
+                            Simpan Perubahan
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
+
+            <Dialog
+                open={editingPromo !== null}
+                onOpenChange={(open) => !open && !editPromoForm.processing && setEditingPromo(null)}
+            >
+                <DialogHeader>
+                    <DialogTitle>Ubah Kode Promo {editingPromo?.code}</DialogTitle>
+                    <DialogDescription>
+                        Batas pemakaian baru tidak boleh lebih kecil dari jumlah yang sudah digunakan (
+                        {editingPromo?.used_count ?? 0}).
+                    </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={handleUpdatePromo} className="flex flex-col gap-4">
+                    <FieldGroup>
+                        <Field invalid={Boolean(editPromoForm.errors.max_uses)}>
+                            <FieldLabel htmlFor="edit-promo-max-uses">Batas Pemakaian</FieldLabel>
+                            <Input
+                                id="edit-promo-max-uses"
+                                type="number"
+                                min={Math.max(1, editingPromo?.used_count ?? 1)}
+                                required
+                                value={editPromoForm.data.max_uses}
+                                onChange={(e) => editPromoForm.setData('max_uses', Number(e.target.value))}
+                            />
+                            <FieldError message={editPromoForm.errors.max_uses} />
+                        </Field>
+                        <Field invalid={Boolean(editPromoForm.errors.expires_at)}>
+                            <FieldLabel htmlFor="edit-promo-expires">Berlaku Hingga (Opsional)</FieldLabel>
+                            <Input
+                                id="edit-promo-expires"
+                                type="datetime-local"
+                                value={editPromoForm.data.expires_at}
+                                onChange={(e) => editPromoForm.setData('expires_at', e.target.value)}
+                            />
+                            <FieldError message={editPromoForm.errors.expires_at} />
+                        </Field>
+                        {editPromoForm.data.expires_at && (
+                            <div>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => editPromoForm.setData('expires_at', '')}
+                                >
+                                    Hapus Batas Waktu
+                                </Button>
+                            </div>
+                        )}
+                        <label className="flex cursor-pointer items-center gap-2 text-sm">
+                            <input
+                                type="checkbox"
+                                checked={editPromoForm.data.is_active}
+                                onChange={(e) => editPromoForm.setData('is_active', e.target.checked)}
+                                className="size-4 accent-primary"
+                            />
+                            <span>Kode promo aktif dapat dipakai saat checkout</span>
+                        </label>
+                    </FieldGroup>
+                    <div className="flex justify-end gap-2">
+                        <Button
+                            variant="outline"
+                            disabled={editPromoForm.processing}
+                            onClick={() => setEditingPromo(null)}
+                        >
+                            Batal
+                        </Button>
+                        <Button type="submit" disabled={editPromoForm.processing}>
                             Simpan Perubahan
                         </Button>
                     </div>

@@ -8,7 +8,7 @@ use crate::domain::unesa::{
     AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrgType, OrganizerStatus,
     unesa_reference_options,
 };
-use crate::models::{Event, Organizer, TicketTier, User};
+use crate::models::{Event, EventWaitlist, Organizer, TicketTier, User};
 
 /// Query-string filters for the public UNESA event catalog (`/` and `/events`).
 #[derive(Clone, Debug, Default, Serialize)]
@@ -277,6 +277,21 @@ pub async fn show(mut event: Event, request: Request) -> laravel::Result<Page> {
     let tiers = sorted_active_tiers(&event);
     let organizer = PublicOrganizerSummary::from(org);
     let user_unesa_eligible = user.as_ref().is_some_and(User::is_unesa_eligible);
+    let waitlisted_tier_ids: Vec<i64> = if let Some(ref auth_user) = user {
+        EventWaitlist::query()
+            .filter(
+                EventWaitlist::event_id.eq(event.id)
+                    & EventWaitlist::user_id.eq(auth_user.id)
+                    & EventWaitlist::notified_at.is_null(),
+            )
+            .get()
+            .await?
+            .into_iter()
+            .map(|entry| entry.ticket_tier_id)
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     let detail = PublicEventDetail {
         id: event.id,
@@ -308,6 +323,7 @@ pub async fn show(mut event: Event, request: Request) -> laravel::Result<Page> {
             status_banner,
             can_checkout,
             user_unesa_eligible,
+            waitlisted_tier_ids,
             options => unesa_reference_options(),
         },
     ))

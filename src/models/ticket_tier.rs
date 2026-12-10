@@ -1,7 +1,7 @@
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-use crate::models::{Event, Order, Ticket};
+use crate::models::{Event, EventWaitlist, Order, Ticket};
 
 #[model]
 pub struct TicketTier {
@@ -33,6 +33,8 @@ pub struct TicketTier {
     pub orders: HasMany<Order>,
     #[has_many]
     pub tickets: HasMany<Ticket>,
+    #[has_many]
+    pub waitlists: HasMany<EventWaitlist>,
 }
 
 impl TicketTier {

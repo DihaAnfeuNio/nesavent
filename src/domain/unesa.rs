@@ -276,6 +276,18 @@ impl_domain_enum!(PaymentMethod {
     Free => ("free", "Tiket Gratis"),
 });
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum PromoDiscountType {
+    FixedIdr,
+    Percent,
+}
+
+impl_domain_enum!(PromoDiscountType {
+    FixedIdr => ("fixed_idr", "Potongan Nominal (Rp)"),
+    Percent => ("percent", "Persentase (%)"),
+});
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct SelectOption {
     pub value: &'static str,

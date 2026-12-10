@@ -8,5 +8,7 @@ pub mod organizer_application;
 pub mod organizer_events;
 pub mod organizer_team;
 pub mod profile;
+pub mod promo_codes;
 pub mod verification;
+pub mod waitlist;
 pub mod welcome;

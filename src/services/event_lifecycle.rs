@@ -231,15 +231,16 @@ pub async fn transition_event_status(
                 .map_err(|_| LifecycleError::validation("status", "Status event di basis data tidak valid."))?;
             can_transition_status(current, EventStatus::Cancelled)?;
 
-            let pending_orders: Vec<(i64, i64, i64)> = sqlx::query_as(
-                "SELECT id, ticket_tier_id, quantity FROM orders WHERE event_id = ? AND status = 'pending'",
+            let pending_orders: Vec<(i64, i64, i64, Option<i64>)> = sqlx::query_as(
+                "SELECT id, ticket_tier_id, quantity, promo_code_id FROM orders \
+                 WHERE event_id = ? AND status = 'pending'",
             )
             .bind(event_id)
             .fetch_all(&mut *conn)
             .await
             .map_err(laravel::Error::from)?;
 
-            for (order_id, tier_id, qty) in pending_orders {
+            for (order_id, tier_id, qty, promo_code_id) in pending_orders {
                 let cancelled = sqlx::query(
                     "UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'pending'",
                 )
@@ -261,6 +262,18 @@ pub async fn transition_event_status(
                     .execute(&mut *conn)
                     .await
                     .map_err(laravel::Error::from)?;
+
+                    if let Some(pid) = promo_code_id {
+                        sqlx::query(
+                            "UPDATE promo_codes SET used_count = used_count - 1, updated_at = ? \
+                             WHERE id = ? AND used_count > 0",
+                        )
+                        .bind(&now_str)
+                        .bind(pid)
+                        .execute(&mut *conn)
+                        .await
+                        .map_err(laravel::Error::from)?;
+                    }
                 }
             }
 
@@ -336,6 +349,14 @@ pub async fn update_ticket_tier(
         return Err(LifecycleError::validation(
             "max_per_order",
             "Maksimal pembelian per pesanan minimal 1 tiket.",
+        ));
+    }
+    if let (Some(start), Some(end)) = (input.sales_start_at, input.sales_end_at)
+        && end <= start
+    {
+        return Err(LifecycleError::validation(
+            "sales_end_at",
+            "Waktu berakhir penjualan tier harus setelah waktu mulai penjualan.",
         ));
     }
 

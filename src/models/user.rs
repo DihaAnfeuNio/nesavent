@@ -6,7 +6,7 @@ use laravel::time::Timestamp;
 
 use crate::config::services::UnesaConfig;
 use crate::domain::unesa::{CampusLocation, Faculty, UserRole, is_unesa_eligible_with_verification};
-use crate::models::{Order, Organizer, OrganizerMember, Ticket};
+use crate::models::{EventWaitlist, Order, Organizer, OrganizerMember, Ticket};
 
 #[model]
 #[derive(Authenticatable, MustVerifyEmail)]
@@ -36,6 +36,8 @@ pub struct User {
     pub orders: HasMany<Order>,
     #[has_many]
     pub tickets: HasMany<Ticket>,
+    #[has_many]
+    pub waitlists: HasMany<EventWaitlist>,
 }
 
 impl User {

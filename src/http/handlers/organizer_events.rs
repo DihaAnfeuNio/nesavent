@@ -89,8 +89,8 @@ pub struct TicketTierUpsertInput {
     #[serde(default = "default_max_per_order")]
     #[validate(min_value(1).message("Batas per pesanan minimal 1 tiket."))]
     pub max_per_order: i64,
-    pub sales_start_at: Option<Timestamp>,
-    pub sales_end_at: Option<Timestamp>,
+    pub sales_start_at: Option<String>,
+    pub sales_end_at: Option<String>,
     #[serde(default = "default_is_active")]
     pub is_active: bool,
     #[serde(default)]
@@ -138,7 +138,7 @@ async fn require_event_creator_organizer(user: &User) -> laravel::Result<(Organi
     Ok((membership.organizer, membership.role))
 }
 
-async fn require_event_mutator_organizer(user: &User, event: &Event) -> laravel::Result<Organizer> {
+pub(crate) async fn require_event_mutator_organizer(user: &User, event: &Event) -> laravel::Result<Organizer> {
     let organizer = Organizer::find_or_fail(event.organizer_id).await?;
     let role = resolve_user_role_for_organizer(user.id, &organizer).await?;
     laravel::abort_unless(
@@ -180,12 +180,57 @@ fn handle_lifecycle_err(err: LifecycleError) -> laravel::Result<()> {
             "quota" => laravel::validation::invalid!(quota => message),
             "price_idr" => laravel::validation::invalid!(price_idr => message),
             "max_per_order" => laravel::validation::invalid!(max_per_order => message),
+            "sales_start_at" => laravel::validation::invalid!(sales_start_at => message),
+            "sales_end_at" => laravel::validation::invalid!(sales_end_at => message),
             "tier" => laravel::validation::invalid!(tier => message),
             _ => laravel::validation::invalid!(status => message),
         },
         LifecycleError::NotFound(msg) => laravel::abort!(404, "{msg}"),
         LifecycleError::Internal(msg) => Err(laravel::Error::from(std::io::Error::other(msg))),
     }
+}
+
+fn invalid_timestamp_field(field: &str, message: &str) -> laravel::Result<()> {
+    match field {
+        "sales_start_at" => laravel::validation::invalid!(sales_start_at => message),
+        "sales_end_at" => laravel::validation::invalid!(sales_end_at => message),
+        _ => laravel::validation::invalid!(expires_at => message),
+    }
+}
+
+pub(crate) fn parse_optional_timestamp(field: &str, raw: Option<&str>) -> laravel::Result<Option<Timestamp>> {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+
+    if let Ok(ts) = trimmed.parse::<Timestamp>() {
+        return Ok(Some(ts));
+    }
+
+    if trimmed.len() == 16
+        && trimmed.as_bytes().get(10) == Some(&b'T')
+        && trimmed.as_bytes().get(13) == Some(&b':')
+        && let Ok(ts) = format!("{trimmed}:00+07:00").parse::<Timestamp>()
+    {
+        return Ok(Some(ts));
+    }
+
+    invalid_timestamp_field(field, "Format tanggal dan waktu tidak valid.")?;
+    unreachable!()
+}
+
+fn validate_tier_sales_window(
+    sales_start_at: Option<Timestamp>,
+    sales_end_at: Option<Timestamp>,
+) -> laravel::Result<()> {
+    if let (Some(start), Some(end)) = (sales_start_at, sales_end_at)
+        && end <= start
+    {
+        laravel::validation::invalid!(
+            sales_end_at => "Waktu berakhir penjualan tier harus setelah waktu mulai penjualan."
+        );
+    }
+    Ok(())
 }
 
 fn handle_upload_err(err: UploadError) -> laravel::Result<()> {
@@ -316,7 +361,9 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) ->
         laravel::abort!(403, "Anda tidak memiliki akses ke event organizer ini.");
     };
 
-    event.load((Event::ticket_tiers, Event::orders, Event::tickets)).await?;
+    event
+        .load((Event::ticket_tiers, Event::orders, Event::tickets, Event::promo_codes))
+        .await?;
     let is_suspended = organizer.status == OrganizerStatus::Suspended;
 
     Ok(inertia::render(
@@ -452,6 +499,10 @@ pub async fn store_tier(
         laravel::validation::invalid!(status => "Tidak dapat menambah tier pada event yang sudah dibatalkan.");
     }
 
+    let sales_start_at = parse_optional_timestamp("sales_start_at", form.sales_start_at.as_deref())?;
+    let sales_end_at = parse_optional_timestamp("sales_end_at", form.sales_end_at.as_deref())?;
+    validate_tier_sales_window(sales_start_at, sales_end_at)?;
+
     create!(TicketTier {
         event_id: event.id,
         name: form.name,
@@ -461,8 +512,8 @@ pub async fn store_tier(
         sold_count: 0,
         reserved_count: 0,
         max_per_order: form.max_per_order,
-        sales_start_at: form.sales_start_at,
-        sales_end_at: form.sales_end_at,
+        sales_start_at,
+        sales_end_at,
         is_active: form.is_active,
         sort_order: form.sort_order,
     })
@@ -482,6 +533,10 @@ pub async fn update_tier(
     let _ = require_event_mutator_organizer(&user, &event).await?;
 
     let (form, request) = input.into_parts();
+    let sales_start_at = parse_optional_timestamp("sales_start_at", form.sales_start_at.as_deref())?;
+    let sales_end_at = parse_optional_timestamp("sales_end_at", form.sales_end_at.as_deref())?;
+    validate_tier_sales_window(sales_start_at, sales_end_at)?;
+
     let audit_ctx = AuditContext {
         actor_user_id: Some(user.id),
         ip: Some(request.ip().to_string()),
@@ -496,8 +551,8 @@ pub async fn update_tier(
             price_idr: form.price_idr,
             quota: form.quota,
             max_per_order: form.max_per_order,
-            sales_start_at: form.sales_start_at,
-            sales_end_at: form.sales_end_at,
+            sales_start_at,
+            sales_end_at,
             is_active: form.is_active,
             sort_order: form.sort_order,
         },

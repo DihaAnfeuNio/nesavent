@@ -3,7 +3,7 @@ use laravel::time::{Dates, Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
 use crate::domain::unesa::{OrderStatus, PaymentMethod};
-use crate::models::{Event, Ticket, TicketTier, User};
+use crate::models::{Event, PromoCode, Ticket, TicketTier, User};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrderAttendee {
@@ -20,6 +20,9 @@ pub struct Order {
     pub ticket_tier_id: i64,
     pub quantity: i64,
     pub unit_price_idr: i64,
+    pub promo_code_id: Option<i64>,
+    #[default]
+    pub discount_idr: i64,
     pub total_idr: i64,
     #[default]
     pub status: OrderStatus,
@@ -37,6 +40,8 @@ pub struct Order {
     pub event: BelongsTo<Event>,
     #[belongs_to]
     pub ticket_tier: BelongsTo<TicketTier>,
+    #[belongs_to]
+    pub promo_code: BelongsTo<Option<PromoCode>>,
     #[has_many]
     pub tickets: HasMany<Ticket>,
 }

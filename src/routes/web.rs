@@ -4,7 +4,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     admin, auth, checkin, checkout, events, my_tickets, organizer_application, organizer_events, organizer_team,
-    profile, verification,
+    profile, promo_codes, verification, waitlist,
 };
 use crate::http::middleware::{
     require_admin, require_approved_organizer, require_organizer_event_mutator, require_organizer_event_scanner,
@@ -43,6 +43,7 @@ pub fn routes(route: &mut Router) {
         route
             .post("/events/{event}/checkout", checkout::store)
             .middleware(Throttle::per_minute(10).bucket("checkout"));
+        route.post("/events/{event}/tiers/{ticket_tier}/waitlist", waitlist::store);
         route.get("/orders/{order}/pay", checkout::show_pay);
         route.post("/orders/{order}/pay/simulate", checkout::simulate_pay);
         route.post("/orders/{order}/cancel", checkout::cancel);
@@ -84,6 +85,9 @@ pub fn routes(route: &mut Router) {
                 "/organizer/events/{event}/tiers/{ticket_tier}",
                 organizer_events::destroy_tier,
             );
+            route.post("/organizer/events/{event}/promos", promo_codes::store);
+            route.patch("/organizer/events/{event}/promos/{promo}", promo_codes::update);
+            route.delete("/organizer/events/{event}/promos/{promo}", promo_codes::destroy);
         });
         route.middleware(require_organizer_event_scanner).group(|route| {
             route.get("/organizer/events/{event}/check-in", checkin::index);

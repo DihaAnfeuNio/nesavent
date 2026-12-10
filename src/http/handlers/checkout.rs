@@ -27,6 +27,8 @@ pub struct CheckoutInput {
     pub quantity: i64,
     #[validate(required)]
     pub attendees: Vec<AttendeeFormItem>,
+    #[validate(max_length(40))]
+    pub promo_code: Option<String>,
 }
 
 fn handle_order_error(err: OrderError) -> laravel::Result<()> {
@@ -35,6 +37,7 @@ fn handle_order_error(err: OrderError) -> laravel::Result<()> {
             "quantity" => laravel::validation::invalid!(quantity => message),
             "attendees" => laravel::validation::invalid!(attendees => message),
             "ticket_tier_id" => laravel::validation::invalid!(ticket_tier_id => message),
+            "promo_code" => laravel::validation::invalid!(promo_code => message),
             _ => laravel::validation::invalid!(order => message),
         },
         OrderError::QuotaExhausted => {
@@ -70,6 +73,7 @@ pub async fn store(
         ticket_tier_id: form.ticket_tier_id,
         quantity: form.quantity,
         attendees,
+        promo_code: form.promo_code,
         now: laravel::now().timestamp(),
     })
     .await
@@ -82,7 +86,12 @@ pub async fn store(
     };
 
     if order.status == OrderStatus::Paid {
-        inertia::flash("toast", "Pendaftaran tiket gratis berhasil! E-tiket Anda sudah siap.")?;
+        let msg = if order.discount_idr > 0 && order.unit_price_idr > 0 {
+            "Pesanan dengan kode promo 100% berhasil dikonfirmasi! E-tiket Anda sudah siap."
+        } else {
+            "Pendaftaran tiket gratis berhasil! E-tiket Anda sudah siap."
+        };
+        inertia::flash("toast", msg)?;
         Ok(Redirect::to("/tickets"))
     } else {
         inertia::flash(

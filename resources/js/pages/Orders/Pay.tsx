@@ -216,6 +216,12 @@ export default function Pay({
                                     {formatRupiah(order.unit_price_idr)}
                                 </span>
                             </div>
+                            {order.discount_idr > 0 && (
+                                <div className="flex items-center justify-between text-emerald-700">
+                                    <span>Diskon Kode Promo</span>
+                                    <span className="font-semibold">- {formatRupiah(order.discount_idr)}</span>
+                                </div>
+                            )}
                             <Separator />
                             <div className="flex items-center justify-between text-base">
                                 <span className="font-bold text-foreground">Total Bayar</span>

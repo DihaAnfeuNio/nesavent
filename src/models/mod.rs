@@ -1,17 +1,21 @@
 mod audit_log;
 mod event;
+mod event_waitlist;
 mod order;
 mod organizer;
 mod organizer_member;
+mod promo_code;
 mod ticket;
 mod ticket_tier;
 mod user;
 
 pub use audit_log::AuditLog;
 pub use event::{Event, EventFactory};
+pub use event_waitlist::{EventWaitlist, EventWaitlistFactory};
 pub use order::{Order, OrderAttendee, OrderFactory};
 pub use organizer::{Organizer, OrganizerFactory};
 pub use organizer_member::{OrganizerMember, OrganizerMemberFactory};
+pub use promo_code::{PromoCode, PromoCodeFactory};
 pub use ticket::{Ticket, TicketFactory};
 pub use ticket_tier::{TicketTier, TicketTierFactory};
 pub use user::{User, UserFactory};

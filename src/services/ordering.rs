@@ -1,12 +1,16 @@
+use std::collections::BTreeSet;
+
 use laravel::db::sqlx;
 use laravel::errors::Status;
 use laravel::time::{Dates, Timestamp, ToSpan};
 
 use crate::config::services::UnesaConfig;
 use crate::domain::unesa::{
-    AudienceType, EventStatus, OrderStatus, OrganizerStatus, is_unesa_eligible_with_verification, is_valid_nim,
+    AudienceType, EventStatus, OrderStatus, OrganizerStatus, PromoDiscountType, is_unesa_eligible_with_verification,
+    is_valid_nim,
 };
 use crate::events::OrderPaid;
+use crate::jobs::NotifyWaitlistJob;
 use crate::models::{Order, OrderAttendee};
 use crate::services::payment::{PaymentProvider, SimulatedQrisProvider};
 use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
@@ -64,6 +68,7 @@ pub struct ReserveTicketsParams {
     pub ticket_tier_id: i64,
     pub quantity: i64,
     pub attendees: Vec<OrderAttendee>,
+    pub promo_code: Option<String>,
     pub now: Timestamp,
 }
 
@@ -114,13 +119,30 @@ fn normalize_attendees(quantity: i64, attendees: Vec<OrderAttendee>) -> Result<V
     Ok(normalized)
 }
 
+async fn dispatch_waitlist_notifications(released_tiers: Vec<(i64, i64)>) {
+    let unique: BTreeSet<(i64, i64)> = released_tiers.into_iter().collect();
+    for (event_id, ticket_tier_id) in unique {
+        if let Err(err) = (NotifyWaitlistJob {
+            event_id,
+            ticket_tier_id,
+        })
+        .dispatch()
+        .await
+        {
+            laravel::report(err);
+        }
+    }
+}
+
+type ExpiredOrderRow = (i64, i64, i64, i64, Option<i64>);
+
 async fn release_expired_rows_in_tx(
     conn: &mut sqlx::SqliteConnection,
     now_str: &str,
-    expired_rows: Vec<(i64, i64, i64)>,
-) -> Result<u64, OrderError> {
-    let mut released = 0u64;
-    for (order_id, tier_id, qty) in expired_rows {
+    expired_rows: Vec<ExpiredOrderRow>,
+) -> Result<Vec<(i64, i64)>, OrderError> {
+    let mut released_tiers = Vec::new();
+    for (order_id, event_id, tier_id, qty, promo_code_id) in expired_rows {
         let updated = sqlx::query(
             "UPDATE orders SET status = 'expired', updated_at = ? \
              WHERE id = ? AND status = 'pending' AND expires_at <= ?",
@@ -144,21 +166,34 @@ async fn release_expired_rows_in_tx(
             .execute(&mut *conn)
             .await
             .map_err(laravel::Error::from)?;
-            released += 1;
+
+            if let Some(pid) = promo_code_id {
+                sqlx::query(
+                    "UPDATE promo_codes SET used_count = used_count - 1, updated_at = ? \
+                     WHERE id = ? AND used_count > 0",
+                )
+                .bind(now_str)
+                .bind(pid)
+                .execute(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?;
+            }
+
+            released_tiers.push((event_id, tier_id));
         }
     }
 
-    Ok(released)
+    Ok(released_tiers)
 }
 
 async fn release_expired_in_tx(
     conn: &mut sqlx::SqliteConnection,
     now_str: &str,
     filter_tier_id: Option<i64>,
-) -> Result<u64, OrderError> {
-    let expired_rows: Vec<(i64, i64, i64)> = if let Some(tier_id) = filter_tier_id {
+) -> Result<Vec<(i64, i64)>, OrderError> {
+    let expired_rows: Vec<ExpiredOrderRow> = if let Some(tier_id) = filter_tier_id {
         sqlx::query_as(
-            "SELECT id, ticket_tier_id, quantity FROM orders \
+            "SELECT id, event_id, ticket_tier_id, quantity, promo_code_id FROM orders \
              WHERE ticket_tier_id = ? AND status = 'pending' AND expires_at <= ?",
         )
         .bind(tier_id)
@@ -168,7 +203,7 @@ async fn release_expired_in_tx(
         .map_err(laravel::Error::from)?
     } else {
         sqlx::query_as(
-            "SELECT id, ticket_tier_id, quantity FROM orders \
+            "SELECT id, event_id, ticket_tier_id, quantity, promo_code_id FROM orders \
              WHERE status = 'pending' AND expires_at <= ?",
         )
         .bind(now_str)
@@ -184,9 +219,9 @@ async fn release_user_expired_in_tx(
     conn: &mut sqlx::SqliteConnection,
     now_str: &str,
     user_id: i64,
-) -> Result<u64, OrderError> {
-    let expired_rows: Vec<(i64, i64, i64)> = sqlx::query_as(
-        "SELECT id, ticket_tier_id, quantity FROM orders \
+) -> Result<Vec<(i64, i64)>, OrderError> {
+    let expired_rows: Vec<ExpiredOrderRow> = sqlx::query_as(
+        "SELECT id, event_id, ticket_tier_id, quantity, promo_code_id FROM orders \
          WHERE user_id = ? AND status = 'pending' AND expires_at <= ?",
     )
     .bind(user_id)
@@ -244,13 +279,21 @@ async fn insert_issued_tickets(
     Ok(())
 }
 
-/// Idempotently marks expired `pending` orders as `expired` and restores `reserved_count`.
+/// Idempotently marks expired `pending` orders as `expired`, restores `reserved_count`
+/// and promo `used_count`, and dispatches waitlist notifications post-commit.
 pub async fn release_all_expired_orders(now: Timestamp) -> Result<u64, OrderError> {
     let now_str = format_sqlite_timestamp(now);
-    with_immediate_tx::<u64, OrderError, _>(move |conn| {
+    let released_tiers = with_immediate_tx::<Vec<(i64, i64)>, OrderError, _>(move |conn| {
         Box::pin(async move { release_expired_in_tx(conn, &now_str, None).await })
     })
-    .await
+    .await?;
+
+    let released_count = released_tiers.len() as u64;
+    if released_count > 0 {
+        dispatch_waitlist_notifications(released_tiers).await;
+    }
+
+    Ok(released_count)
 }
 
 /// Scheduled entrypoint invoking `release_all_expired_orders` every minute.
@@ -261,11 +304,18 @@ pub async fn release_expired_orders_task() -> laravel::Result<()> {
     Ok(())
 }
 
-/// Atomically reserves paid tickets (15-min hold) or issues free tickets immediately (`price_idr == 0`).
+/// Atomically reserves paid tickets (15-min hold) or issues free/100%-discounted tickets immediately.
 pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, OrderError> {
     let attendees = normalize_attendees(params.quantity, params.attendees)?;
     let attendees_json = serde_json::to_string(&attendees)
         .map_err(|err| OrderError::Internal(format!("Gagal memproses data peserta: {err}")))?;
+
+    let promo_code_normalized = params
+        .promo_code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_uppercase);
 
     let now_str = format_sqlite_timestamp(params.now);
     let expires_str = format_sqlite_timestamp(params.now.plus(15.minutes()));
@@ -274,11 +324,11 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
     let ticket_tier_id = params.ticket_tier_id;
     let quantity = params.quantity;
 
-    let order_id = with_immediate_tx::<i64, OrderError, _>(move |conn| {
+    let (order_id, released_tiers) = with_immediate_tx::<(i64, Vec<(i64, i64)>), OrderError, _>(move |conn| {
         Box::pin(async move {
             // Reclaim any expired pending holds on this tier or user before checking quota or user caps.
-            release_expired_in_tx(conn, &now_str, Some(ticket_tier_id)).await?;
-            release_user_expired_in_tx(conn, &now_str, user_id).await?;
+            let mut released_tiers = release_expired_in_tx(conn, &now_str, Some(ticket_tier_id)).await?;
+            released_tiers.extend(release_user_expired_in_tx(conn, &now_str, user_id).await?);
 
             let require_verified = laravel::config().section::<UnesaConfig>().require_verified_email;
             type UserEligibilityRow = (String, Option<String>, Option<String>, Option<String>);
@@ -386,10 +436,96 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
                 ));
             }
 
-            let order_code = generate_order_code();
-            let is_free = price_idr == 0;
+            let subtotal_idr = price_idr.saturating_mul(quantity);
+            let (promo_code_id, discount_idr): (Option<i64>, i64) = if let Some(ref code) = promo_code_normalized {
+                if price_idr == 0 {
+                    return Err(OrderError::validation(
+                        "promo_code",
+                        "Kode promo hanya berlaku untuk tier tiket berbayar.",
+                    ));
+                }
 
-            if !is_free {
+                type PromoLookupRow = (i64, String, i64, i64, i64, Option<String>, i64);
+                let promo_row: Option<PromoLookupRow> = sqlx::query_as(
+                    "SELECT id, discount_type, discount_value, max_uses, used_count, expires_at, is_active \
+                     FROM promo_codes WHERE event_id = ? AND code = ?",
+                )
+                .bind(event_id)
+                .bind(code)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?;
+
+                let Some((
+                    pid,
+                    discount_type_raw,
+                    discount_value,
+                    max_uses,
+                    used_count,
+                    expires_at,
+                    promo_active,
+                )) = promo_row
+                else {
+                    return Err(OrderError::validation(
+                        "promo_code",
+                        "Kode promo tidak ditemukan untuk event ini.",
+                    ));
+                };
+
+                if promo_active != 1 || used_count >= max_uses {
+                    return Err(OrderError::validation(
+                        "promo_code",
+                        "Kuota kode promo sudah habis atau tidak lagi berlaku.",
+                    ));
+                }
+                if expires_at.as_ref().is_some_and(|exp| *exp <= now_str) {
+                    return Err(OrderError::validation(
+                        "promo_code",
+                        "Kode promo sudah melewati batas waktu berlaku.",
+                    ));
+                }
+
+                let discount_type: PromoDiscountType = discount_type_raw
+                    .parse()
+                    .map_err(|_| OrderError::Internal("Tipe diskon promo tidak valid.".into()))?;
+                let computed_discount = match discount_type {
+                    PromoDiscountType::FixedIdr => discount_value.max(0).min(subtotal_idr),
+                    PromoDiscountType::Percent => {
+                        let pct = discount_value.clamp(0, 100) as i128;
+                        (((subtotal_idr as i128 * pct) / 100) as i64).clamp(0, subtotal_idr)
+                    }
+                };
+
+                let promo_update = sqlx::query(
+                    "UPDATE promo_codes SET used_count = used_count + 1, updated_at = ? \
+                     WHERE id = ? AND event_id = ? AND is_active = 1 AND used_count < max_uses \
+                       AND (expires_at IS NULL OR expires_at > ?)",
+                )
+                .bind(&now_str)
+                .bind(pid)
+                .bind(event_id)
+                .bind(&now_str)
+                .execute(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?;
+
+                if promo_update.rows_affected() != 1 {
+                    return Err(OrderError::validation(
+                        "promo_code",
+                        "Kuota kode promo sudah habis atau tidak lagi berlaku.",
+                    ));
+                }
+
+                (Some(pid), computed_discount)
+            } else {
+                (None, 0)
+            };
+
+            let total_idr = (subtotal_idr - discount_idr).max(0);
+            let settles_immediately = total_idr == 0;
+            let order_code = generate_order_code();
+
+            if !settles_immediately {
                 let (active_pending_count,): (i64,) = sqlx::query_as(
                     "SELECT COUNT(*) FROM orders \
                      WHERE user_id = ? AND status = 'pending' AND expires_at > ?",
@@ -410,7 +546,7 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
                 }
             }
 
-            let quota_res = if is_free {
+            let quota_res = if settles_immediately {
                 sqlx::query(
                     "UPDATE ticket_tiers SET sold_count = sold_count + ?, updated_at = ? \
                      WHERE id = ? AND event_id = ? AND is_active = 1 AND (sold_count + reserved_count + ?) <= quota",
@@ -442,14 +578,13 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
                 return Err(OrderError::QuotaExhausted);
             }
 
-            let total_idr = price_idr * quantity;
             let (status_str, payment_method_str, payment_ref, paid_at_val, exp_val): (
                 &str,
                 &str,
                 Option<String>,
                 Option<String>,
                 String,
-            ) = if is_free {
+            ) = if settles_immediately {
                 ("paid", "free", None, Some(now_str.clone()), now_str.clone())
             } else {
                 let ref_code = SimulatedQrisProvider.create_qris_reference(&order_code, total_idr);
@@ -458,9 +593,9 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
 
             let insert_res = sqlx::query(
                 "INSERT INTO orders \
-                 (order_code, user_id, event_id, ticket_tier_id, quantity, unit_price_idr, total_idr, \
+                 (order_code, user_id, event_id, ticket_tier_id, quantity, unit_price_idr, promo_code_id, discount_idr, total_idr, \
                   status, payment_method, payment_reference, expires_at, paid_at, attendees_json, created_at, updated_at) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&order_code)
             .bind(user_id)
@@ -468,6 +603,8 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
             .bind(ticket_tier_id)
             .bind(quantity)
             .bind(price_idr)
+            .bind(promo_code_id)
+            .bind(discount_idr)
             .bind(total_idr)
             .bind(status_str)
             .bind(payment_method_str)
@@ -483,7 +620,7 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
 
             let inserted_order_id = insert_res.last_insert_rowid();
 
-            if is_free {
+            if settles_immediately {
                 insert_issued_tickets(
                     conn,
                     inserted_order_id,
@@ -496,10 +633,14 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
                 .await?;
             }
 
-            Ok(inserted_order_id)
+            Ok((inserted_order_id, released_tiers))
         })
     })
     .await?;
+
+    if !released_tiers.is_empty() {
+        dispatch_waitlist_notifications(released_tiers).await;
+    }
 
     let order = Order::find_or_fail(order_id).await.map_err(OrderError::from)?;
     if order.status == OrderStatus::Paid
@@ -622,19 +763,22 @@ pub async fn confirm_simulated_payment(order_id: i64, actor_user_id: i64, now: T
     Ok(order)
 }
 
-/// Cancels a buyer's `pending` order and returns its reserved quota to the ticket tier.
+/// Cancels a buyer's `pending` order, returns its reserved quota and promo usage,
+/// and dispatches a waitlist notification post-commit.
 pub async fn cancel_pending_order(order_id: i64, actor_user_id: i64, now: Timestamp) -> Result<Order, OrderError> {
     let now_str = format_sqlite_timestamp(now);
-    with_immediate_tx::<(), OrderError, _>(move |conn| {
+    let released_tier = with_immediate_tx::<Option<(i64, i64)>, OrderError, _>(move |conn| {
         Box::pin(async move {
-            let row: Option<(i64, i64, i64, String)> =
-                sqlx::query_as("SELECT user_id, ticket_tier_id, quantity, status FROM orders WHERE id = ?")
-                    .bind(order_id)
-                    .fetch_optional(&mut *conn)
-                    .await
-                    .map_err(laravel::Error::from)?;
+            let row: Option<(i64, i64, i64, i64, String, Option<i64>)> = sqlx::query_as(
+                "SELECT user_id, event_id, ticket_tier_id, quantity, status, promo_code_id \
+                 FROM orders WHERE id = ?",
+            )
+            .bind(order_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(laravel::Error::from)?;
 
-            let Some((owner_id, tier_id, quantity, status_raw)) = row else {
+            let Some((owner_id, event_id, tier_id, quantity, status_raw, promo_code_id)) = row else {
                 return Err(OrderError::NotFound("Pesanan tidak ditemukan.".into()));
             };
             if owner_id != actor_user_id {
@@ -672,12 +816,30 @@ pub async fn cancel_pending_order(order_id: i64, actor_user_id: i64, now: Timest
                 .execute(&mut *conn)
                 .await
                 .map_err(laravel::Error::from)?;
-            }
 
-            Ok(())
+                if let Some(pid) = promo_code_id {
+                    sqlx::query(
+                        "UPDATE promo_codes SET used_count = used_count - 1, updated_at = ? \
+                         WHERE id = ? AND used_count > 0",
+                    )
+                    .bind(&now_str)
+                    .bind(pid)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(laravel::Error::from)?;
+                }
+
+                Ok(Some((event_id, tier_id)))
+            } else {
+                Ok(None)
+            }
         })
     })
     .await?;
+
+    if let Some((event_id, ticket_tier_id)) = released_tier {
+        dispatch_waitlist_notifications(vec![(event_id, ticket_tier_id)]).await;
+    }
 
     Order::find_or_fail(order_id).await.map_err(OrderError::from)
 }

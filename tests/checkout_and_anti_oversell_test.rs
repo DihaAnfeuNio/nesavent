@@ -448,6 +448,7 @@ async fn checkout_ten_way_concurrency_prevents_oversell_and_expiry_release_is_id
                                     name: format!("Peserta {user_id}"),
                                     nim: None,
                                 }],
+                                promo_code: None,
                                 now: laravel::now().timestamp(),
                             })
                             .await
@@ -516,6 +517,7 @@ async fn checkout_ten_way_concurrency_prevents_oversell_and_expiry_release_is_id
                         nim: None,
                     },
                 ],
+                promo_code: None,
                 now: laravel::now().timestamp(),
             })
             .await

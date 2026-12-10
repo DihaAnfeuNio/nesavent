@@ -3,7 +3,7 @@ use laravel::str::Str;
 use laravel::time::{Dates, Timestamp, ToSpan};
 
 use crate::domain::unesa::{AudienceType, CampusLocation, EventCategory, EventStatus, Faculty};
-use crate::models::{Order, Organizer, Ticket, TicketTier};
+use crate::models::{EventWaitlist, Order, Organizer, PromoCode, Ticket, TicketTier};
 
 #[model(route_key = "slug")]
 pub struct Event {
@@ -34,6 +34,10 @@ pub struct Event {
     pub orders: HasMany<Order>,
     #[has_many]
     pub tickets: HasMany<Ticket>,
+    #[has_many]
+    pub promo_codes: HasMany<PromoCode>,
+    #[has_many]
+    pub waitlists: HasMany<EventWaitlist>,
 }
 
 #[factory(Event)]

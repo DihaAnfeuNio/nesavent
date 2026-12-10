@@ -33,6 +33,7 @@ export type EventStatus = 'draft' | 'published' | 'closed' | 'cancelled';
 export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled';
 export type TicketStatus = 'valid' | 'cancelled';
 export type PaymentMethod = 'simulated_qris' | 'free';
+export type PromoDiscountType = 'fixed_idr' | 'percent';
 
 export interface SelectOption {
     value: string;
@@ -184,6 +185,8 @@ export interface OrderModel {
     ticket_tier_id: number;
     quantity: number;
     unit_price_idr: number;
+    promo_code_id: number | null;
+    discount_idr: number;
     total_idr: number;
     status: OrderStatus;
     payment_method: PaymentMethod;
@@ -191,6 +194,20 @@ export interface OrderModel {
     expires_at: string;
     paid_at: string | null;
     attendees_json: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface PromoCodeModel {
+    id: number;
+    event_id: number;
+    code: string;
+    discount_type: PromoDiscountType;
+    discount_value: number;
+    max_uses: number;
+    used_count: number;
+    expires_at: string | null;
+    is_active: boolean;
     created_at: string;
     updated_at: string;
 }
@@ -297,6 +314,7 @@ export interface OrganizerEventModel {
     created_at: string;
     updated_at: string;
     ticket_tiers?: TicketTierModel[];
+    promo_codes?: PromoCodeModel[];
     orders?: OrderModel[];
     tickets?: Array<{
         id: number;

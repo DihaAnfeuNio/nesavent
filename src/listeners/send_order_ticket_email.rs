@@ -57,6 +57,12 @@ impl SendOrderTicketEmail {
                 .join("\n")
         };
 
+        let discount_line = if order.discount_idr > 0 {
+            format!("\n        - Diskon Promo: - {}", format_idr(order.discount_idr))
+        } else {
+            String::new()
+        };
+
         let subject = format!("[Nesavent] E-Tiket Anda untuk {}", order.event.title);
         let body = format!(
             "Halo {},\n\n\
@@ -66,7 +72,7 @@ impl SendOrderTicketEmail {
         - Acara: {}\n\
         - Jadwal Mulai: {}\n\
         - Lokasi: {} ({})\n\
-        - Tier Tiket: {} ({} tiket)\n\
+        - Tier Tiket: {} ({} tiket){}\n\
         - Total Pembayaran: {}\n\n\
         Daftar E-Tiket Anda:\n\
         {}\n\n\
@@ -81,6 +87,7 @@ impl SendOrderTicketEmail {
             order.event.campus_location.label(),
             order.ticket_tier.name,
             order.quantity,
+            discount_line,
             format_idr(order.total_idr),
             ticket_lines,
         );
