@@ -83,7 +83,7 @@ Palet dibatasi pada 2 warna inti, 1 warna aksen terukur, warna netral permukaan,
 
 ## 9. Komposisi & Fokus Tiap Layar
 
-- **Beranda (`/`):** Portal depan berkarakter platform tiket dengan banner sorotan interaktif (lengkap kontrol sebelumnya/berikutnya dan tombol jeda rotasi), formulir pencarian cepat, grid 6 kategori berbentuk ikon menuju filter katalog, seksi rekomendasi event terdekat, strip pilihan kampus UNESA (termasuk Kampus 5 Magetan), seksi tiket gratis kondisional, serta ajakan masuk ke portal penyelenggara.
+- **Beranda (`/`):** Portal depan berkarakter platform tiket modern dengan banner sorotan penuh di bagian atas (lengkap kontrol panah tepi, selektor slide, dan tombol jeda rotasi), bilah pencarian cepat yang ramping, deretan 6 kategori berbentuk ikon ringkas tanpa kotak berat, dan grid rekomendasi event pilihan.
 - **Katalog Publik (`/events`):** Header editorial ringkas langsung di atas kanvas dengan formulir pencarian sebaris, strip cepat pilihan kampus UNESA plus panel filter lanjutan lipat (Kategori, Fakultas, Target Peserta, Harga Tiket), sorotan 1 agenda terdekat saat tanpa filter, dan grid kartu editorial tanpa bingkai berat 1/2/3 kolom beserta *empty state* yang membedakan hasil filter kosong vs belum ada acara tayang.
 - **Detail Event & Checkout (`/events/{slug}`):** Komposisi asimetris 7:5 di desktop (poster, metadata kampus/fakultas/lokasi/penyelenggara, deskripsi acara di kiri; pemilih tier multi-harga, pengisian nama/NIM per peserta, dan ringkasan pembayaran sticky di kanan).
 - **Pembayaran QRIS Simulasi (`/orders/{code}/pay`):** Penanda jelas *Mode Simulasi Pembayaran QRIS*, timer mundur `MM:SS`, kode QRIS berlatar putih bersih, rincian biaya transparan, dan tombol bayar/batal eksplisit.

@@ -115,9 +115,18 @@ function EventPoster({
     );
 }
 
-export function EventCard({ event, priority = false }: { event: PublicEventCard; priority?: boolean }) {
+export function EventCard({
+    event,
+    priority = false,
+    headingLevel = 'h2',
+}: {
+    event: PublicEventCard;
+    priority?: boolean;
+    headingLevel?: 'h2' | 'h3';
+}) {
     const priceLabel = formatPriceLabel(event.min_price_idr);
     const quota = formatQuotaInfo(event);
+    const HeadingTag = headingLevel;
 
     return (
         <article className="group relative flex h-full flex-col rounded-xl">
@@ -135,14 +144,14 @@ export function EventCard({ event, priority = false }: { event: PublicEventCard;
                     )}
                 </div>
 
-                <h2 className="mt-1.5 line-clamp-2 text-[17px] leading-snug font-bold tracking-tight text-foreground transition-colors group-hover:text-primary">
+                <HeadingTag className="mt-1.5 line-clamp-2 text-[17px] leading-snug font-bold tracking-tight text-foreground transition-colors group-hover:text-primary">
                     <Link
                         href={`/events/${event.slug}`}
                         className="rounded-sm after:absolute after:inset-0 after:z-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
                     >
                         {event.title}
                     </Link>
-                </h2>
+                </HeadingTag>
 
                 <p className="mt-1.5 truncate text-xs text-muted-foreground">
                     {CAMPUS_SHORT_LABELS[event.campus_location]} · {event.venue_name}
