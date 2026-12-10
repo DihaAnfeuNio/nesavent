@@ -1,9 +1,8 @@
-import { usePage } from '@inertiajs/react';
-import { AlertCircle } from 'lucide-react';
+import { Head, usePage } from '@inertiajs/react';
+import { AlertCircle, ArrowLeft, GraduationCap, QrCode, Ticket } from 'lucide-react';
+import { DomainLink } from '@/components/DomainLink';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { buttonVariants } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
-import { AppLayout } from '@/layouts/AppLayout';
 import { cn } from '@/lib/utils';
 import type { SharedPageProps } from '@/types/nesavent';
 
@@ -30,6 +29,24 @@ function GoogleIcon() {
     );
 }
 
+const HIGHLIGHTS = [
+    {
+        icon: Ticket,
+        title: 'E-Tiket QR & Unduh PNG',
+        description: 'Tiket terbit otomatis setelah konfirmasi pembayaran QRIS dan dapat disimpan sebagai gambar.',
+    },
+    {
+        icon: GraduationCap,
+        title: 'Verifikasi Civitas UNESA Otomatis',
+        description: 'Email Google @mhs.unesa.ac.id dan @unesa.ac.id langsung memenuhi syarat acara khusus kampus.',
+    },
+    {
+        icon: QrCode,
+        title: 'Portal Panitia & Check-In Gerbang',
+        description: 'Kelola kuota tier, tim panitia, dan pemindaian tiket cepat dari satu akun Google yang sama.',
+    },
+] as const;
+
 export default function Login({
     google_configured = false,
     is_debug = false,
@@ -41,71 +58,144 @@ export default function Login({
     const status = page.props.status;
 
     return (
-        <AppLayout title="Masuk Akun" hideStatusToast>
-            <div className="mx-auto flex w-full max-w-md flex-col gap-6 py-4 sm:py-8">
-                <Card className="border-primary/15 shadow-sm">
-                    <CardHeader className="border-b border-border/70 bg-secondary/40">
-                        <div className="mb-1 flex items-center gap-2">
-                            <span className="h-1 w-8 rounded-xs bg-unesa-gold" aria-hidden="true" />
-                            <span className="text-xs font-bold tracking-wider text-primary uppercase">
-                                Portal Tiket Kampus UNESA
-                            </span>
-                        </div>
-                        <h1 className="text-2xl leading-tight font-bold tracking-tight text-foreground">
+        <div className="flex min-h-screen flex-col bg-background text-foreground lg:flex-row">
+            <Head title="Masuk" />
+
+            <aside className="hidden bg-unesa-navy p-10 text-white lg:flex lg:w-[46%] lg:flex-col lg:justify-between xl:p-14">
+                <div>
+                    <DomainLink
+                        href="/"
+                        className="inline-flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                    >
+                        <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white text-base font-black text-unesa-navy">
+                            N
+                            <span className="absolute inset-x-0 bottom-0 h-1 bg-unesa-gold" aria-hidden="true" />
+                        </span>
+                        <span className="text-lg font-extrabold tracking-tight text-white">Nesavent</span>
+                    </DomainLink>
+                </div>
+
+                <div className="my-auto max-w-md space-y-8 py-10">
+                    <div className="space-y-3">
+                        <div className="h-1 w-12 rounded-xs bg-unesa-gold" aria-hidden="true" />
+                        <p className="text-3xl leading-snug font-extrabold tracking-tight text-white">
+                            Satu akun Google untuk tiket dan agenda kampus UNESA.
+                        </p>
+                    </div>
+
+                    <ul className="space-y-5">
+                        {HIGHLIGHTS.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                                <li key={item.title} className="flex items-start gap-3.5">
+                                    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-amber-300">
+                                        <Icon className="size-4" aria-hidden="true" />
+                                    </span>
+                                    <div className="space-y-0.5">
+                                        <p className="text-sm font-bold text-white">{item.title}</p>
+                                        <p className="text-xs leading-relaxed text-slate-300">{item.description}</p>
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </div>
+
+                <p className="text-xs text-slate-300">
+                    Proyek independen komunitas kampus. Tidak berafiliasi secara resmi dengan Universitas Negeri
+                    Surabaya.
+                </p>
+            </aside>
+
+            <div className="flex flex-1 flex-col justify-between p-6 sm:p-10">
+                <header className="flex items-center justify-between gap-4">
+                    <DomainLink
+                        href="/"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:hidden"
+                    >
+                        <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-unesa-navy text-sm font-black text-white">
+                            N
+                            <span className="absolute inset-x-0 bottom-0 h-1 bg-unesa-gold" aria-hidden="true" />
+                        </span>
+                        <span className="text-base font-extrabold tracking-tight text-unesa-navy">Nesavent</span>
+                    </DomainLink>
+
+                    <DomainLink
+                        href="/"
+                        className="ml-auto inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
+                        <ArrowLeft className="size-4" aria-hidden="true" />
+                        <span>Kembali ke Beranda</span>
+                    </DomainLink>
+                </header>
+
+                <main className="mx-auto my-auto flex w-full max-w-sm flex-col gap-6 py-8">
+                    <div className="space-y-2">
+                        <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
                             Masuk ke Nesavent
                         </h1>
-                        <CardDescription>
-                            Masuk satu klik dengan akun Google untuk memesan tiket dan mengelola agenda.
-                        </CardDescription>
-                    </CardHeader>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                            Gunakan akun Google untuk memesan tiket event atau mengelola acara organisasi.
+                        </p>
+                    </div>
 
-                    <CardContent className="flex flex-col gap-5 pt-6">
-                        {status && (
-                            <Alert variant="warning">
-                                <AlertCircle aria-hidden="true" />
-                                <div className="flex flex-col gap-1">
-                                    <AlertTitle>Tidak Dapat Masuk</AlertTitle>
-                                    <AlertDescription>{status}</AlertDescription>
-                                </div>
-                            </Alert>
+                    {status && (
+                        <Alert variant="warning">
+                            <AlertCircle aria-hidden="true" />
+                            <div className="flex flex-col gap-1">
+                                <AlertTitle>Tidak Dapat Masuk</AlertTitle>
+                                <AlertDescription>{status}</AlertDescription>
+                            </div>
+                        </Alert>
+                    )}
+
+                    <a
+                        href="/auth/google/redirect"
+                        className={cn(
+                            buttonVariants({ variant: 'outline', size: 'lg' }),
+                            'min-h-12 w-full rounded-xl border-border bg-card px-5 text-sm font-bold text-foreground shadow-xs transition-colors hover:border-unesa-navy/40 hover:bg-secondary/50 active:scale-[0.99]',
                         )}
+                    >
+                        <GoogleIcon />
+                        <span>Lanjutkan dengan Google</span>
+                    </a>
 
-                        {is_debug && !google_configured && (
-                            <Alert variant="warning">
-                                <AlertCircle aria-hidden="true" />
-                                <div className="flex flex-col gap-1">
-                                    <AlertTitle>OAuth Google Belum Dikonfigurasi</AlertTitle>
-                                    <AlertDescription>
-                                        Atur <code className="font-mono font-semibold">GOOGLE_CLIENT_ID</code> dan{' '}
-                                        <code className="font-mono font-semibold">GOOGLE_CLIENT_SECRET</code> pada
-                                        berkas <code className="font-mono font-semibold">.env</code> untuk mencoba
-                                        aliran Google secara lokal.
-                                    </AlertDescription>
-                                </div>
-                            </Alert>
-                        )}
-
-                        <a
-                            href="/auth/google/redirect"
-                            className={cn(
-                                buttonVariants({ variant: 'outline', size: 'lg' }),
-                                'min-h-12 w-full border-border bg-card font-bold text-foreground shadow-xs hover:border-primary/40 hover:bg-secondary/50',
-                            )}
-                        >
-                            <GoogleIcon />
-                            <span>Lanjutkan dengan Google</span>
-                        </a>
-
-                        <div className="rounded-xl border border-border bg-muted/40 p-3.5 text-xs leading-relaxed text-muted-foreground">
-                            Akun Google dengan email{' '}
-                            <span className="font-mono font-semibold text-foreground">@mhs.unesa.ac.id</span> atau{' '}
-                            <span className="font-mono font-semibold text-foreground">@unesa.ac.id</span> otomatis
-                            terverifikasi untuk event khusus civitas UNESA. Pengguna akun Gmail pribadi tetap dapat
-                            mengikuti event terbuka dan melengkapi profil UNESA kapan saja.
+                    <div className="space-y-3 border-t border-border pt-5 text-xs leading-relaxed text-muted-foreground">
+                        <div>
+                            <p className="font-bold text-foreground">Akun Civitas UNESA</p>
+                            <p className="mt-0.5">
+                                Email Google{' '}
+                                <span className="font-mono font-semibold text-foreground">@mhs.unesa.ac.id</span> atau{' '}
+                                <span className="font-mono font-semibold text-foreground">@unesa.ac.id</span> otomatis
+                                terverifikasi untuk event khusus civitas.
+                            </p>
                         </div>
-                    </CardContent>
-                </Card>
+                        <div>
+                            <p className="font-bold text-foreground">Akun Google Pribadi</p>
+                            <p className="mt-0.5">
+                                Tetap dapat memesan event terbuka dan melengkapi NIM serta Fakultas di Profil UNESA
+                                kapan saja.
+                            </p>
+                        </div>
+                    </div>
+
+                    {is_debug && !google_configured && (
+                        <p className="rounded-lg border border-border bg-muted/60 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                            Mode dev: isi{' '}
+                            <code className="font-mono font-semibold text-foreground">GOOGLE_CLIENT_ID</code> dan{' '}
+                            <code className="font-mono font-semibold text-foreground">GOOGLE_CLIENT_SECRET</code> pada
+                            berkas <code className="font-mono font-semibold text-foreground">.env</code> untuk uji OAuth
+                            Google secara langsung.
+                        </p>
+                    )}
+                </main>
+
+                <footer className="text-center text-xs text-muted-foreground lg:hidden">
+                    Proyek independen komunitas kampus. Tidak berafiliasi secara resmi dengan Universitas Negeri
+                    Surabaya.
+                </footer>
+                <div className="hidden h-6 lg:block" aria-hidden="true" />
             </div>
-        </AppLayout>
+        </div>
     );
 }
