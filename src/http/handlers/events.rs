@@ -2,7 +2,7 @@ use laravel::head::{self, Head, OgImage, OgType};
 use laravel::http::{Query, Response, StatusCode, header};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use laravel::time::Timestamp;
+use laravel::time::{Dates, Timestamp, ToSpan};
 use serde::Serialize;
 
 use crate::domain::unesa::{
@@ -368,6 +368,172 @@ pub async fn index(Query(filters): Query<CatalogFilters>) -> laravel::Result<Pag
         props! {
             events,
             filters,
+            options => unesa_reference_options(),
+        },
+    ))
+}
+
+/// Query-string parameters for the public monthly event calendar (`GET /calendar`).
+#[derive(Clone, Debug, Default, Serialize)]
+#[laravel::query]
+pub struct CalendarQuery {
+    pub month: Option<String>,
+    pub campus: Option<CampusLocation>,
+}
+
+/// Event entry rendered inside the monthly calendar grid and selected-day agenda (`Events/Calendar`).
+#[derive(Clone, Debug, Serialize)]
+pub struct CalendarEventItem {
+    pub id: i64,
+    pub title: String,
+    pub slug: String,
+    pub category: EventCategory,
+    pub campus_location: CampusLocation,
+    pub venue_name: String,
+    pub start_at: Timestamp,
+    pub end_at: Timestamp,
+    pub start_date_iso: String,
+    pub end_date_iso: String,
+    pub start_time_wib: String,
+    pub organizer_name: String,
+    pub min_price_idr: Option<i64>,
+    pub has_free_tier: bool,
+}
+
+fn parse_year_month(raw: Option<&str>, fallback: (i32, u32)) -> (i32, u32) {
+    let Some(text) = raw.map(str::trim).filter(|s| s.len() == 7) else {
+        return fallback;
+    };
+    let Some((y_str, m_str)) = text.split_once('-') else {
+        return fallback;
+    };
+    let (Ok(year), Ok(month)) = (y_str.parse::<i32>(), m_str.parse::<u32>()) else {
+        return fallback;
+    };
+    if !(1970..=2100).contains(&year) || !(1..=12).contains(&month) {
+        return fallback;
+    }
+    (year, month)
+}
+
+fn shift_month(year: i32, month: u32, delta: i32) -> (i32, u32) {
+    let total = year * 12 + (month as i32 - 1) + delta;
+    let next_year = total.div_euclid(12);
+    let next_month = (total.rem_euclid(12) + 1) as u32;
+    (next_year, next_month)
+}
+
+fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+            if is_leap { 29 } else { 28 }
+        }
+        _ => 30,
+    }
+}
+
+fn first_weekday_monday_zero(year: i32, month: u32) -> u32 {
+    const OFFSETS: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let adjusted_year = if month < 3 { year - 1 } else { year };
+    let dow_sunday_zero = (adjusted_year + adjusted_year / 4 - adjusted_year / 100
+        + adjusted_year / 400
+        + OFFSETS[(month - 1) as usize]
+        + 1)
+    .rem_euclid(7) as u32;
+    (dow_sunday_zero + 6) % 7
+}
+
+/// Renders the public monthly event calendar (`GET /calendar`).
+pub async fn calendar(Query(query): Query<CalendarQuery>) -> laravel::Result<Page> {
+    let wib_now = laravel::now().timestamp().plus(7.hours());
+    let today_iso = wib_now.strftime("%Y-%m-%d").to_string();
+    let fallback_year = wib_now.strftime("%Y").to_string().parse::<i32>().unwrap_or(2026);
+    let fallback_month = wib_now.strftime("%m").to_string().parse::<u32>().unwrap_or(1);
+
+    let (year, month) = parse_year_month(query.month.as_deref(), (fallback_year, fallback_month));
+    let (prev_year, prev_m) = shift_month(year, month, -1);
+    let (next_year, next_m) = shift_month(year, month, 1);
+
+    let current_month = format!("{year:04}-{month:02}");
+    let prev_month = format!("{prev_year:04}-{prev_m:02}");
+    let next_month = format!("{next_year:04}-{next_m:02}");
+    let month_days = days_in_month(year, month);
+    let first_weekday = first_weekday_monday_zero(year, month);
+    let month_first_iso = format!("{year:04}-{month:02}-01");
+    let month_last_iso = format!("{year:04}-{month:02}-{month_days:02}");
+
+    let all_published = Event::query()
+        .with((Event::organizer, Event::ticket_tiers))
+        .filter(Event::status.eq(EventStatus::Published))
+        .order_by(Event::start_at.asc())
+        .order_by(Event::id.desc())
+        .get()
+        .await?;
+
+    let mut events: Vec<CalendarEventItem> = Vec::new();
+    for ev in &all_published {
+        let org: &Organizer = &ev.organizer;
+        if org.status != OrganizerStatus::Approved {
+            continue;
+        }
+        if query.campus.is_some_and(|c| ev.campus_location != c) {
+            continue;
+        }
+
+        let start_wib = ev.start_at.plus(7.hours());
+        let end_wib = ev.end_at.plus(7.hours());
+        let start_date_iso = start_wib.strftime("%Y-%m-%d").to_string();
+        let end_date_iso = end_wib.strftime("%Y-%m-%d").to_string();
+
+        if start_date_iso > month_last_iso || end_date_iso < month_first_iso {
+            continue;
+        }
+
+        let tiers = sorted_active_tiers(ev);
+        let min_price_idr = tiers.iter().map(|t| t.price_idr).min();
+        let has_free_tier = tiers.iter().any(|t| t.price_idr == 0);
+
+        events.push(CalendarEventItem {
+            id: ev.id,
+            title: ev.title.clone(),
+            slug: ev.slug.clone(),
+            category: ev.category,
+            campus_location: ev.campus_location,
+            venue_name: ev.venue_name.clone(),
+            start_at: ev.start_at,
+            end_at: ev.end_at,
+            start_date_iso,
+            end_date_iso,
+            start_time_wib: start_wib.strftime("%H:%M").to_string(),
+            organizer_name: org.name.clone(),
+            min_price_idr,
+            has_free_tier,
+        });
+    }
+
+    head::merge(
+        Head::new()
+            .title("Kalender Event Kampus")
+            .description("Lihat jadwal bulanan seminar, konser, lomba, dan kegiatan mahasiswa lintas kampus UNESA di Nesavent.")
+            .og_type(OgType::Website),
+    );
+
+    Ok(inertia::render(
+        "Events/Calendar",
+        props! {
+            events,
+            current_month,
+            prev_month,
+            next_month,
+            today_iso,
+            year,
+            month,
+            days_in_month => month_days,
+            first_weekday,
+            filters => query,
             options => unesa_reference_options(),
         },
     ))

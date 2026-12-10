@@ -4,7 +4,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     admin, auth, certificates, checkin, checkout, events, my_tickets, organizer_application, organizer_events,
-    organizer_team, organizers, profile, promo_codes, verification, waitlist,
+    organizer_team, organizers, pages, profile, promo_codes, verification, waitlist,
 };
 use crate::http::middleware::{
     require_admin, require_approved_organizer, require_organizer_event_exporter, require_organizer_event_mutator,
@@ -17,8 +17,16 @@ pub fn routes(route: &mut Router) {
     route.get("/events", events::index);
     route.get("/events/{event}", events::show);
     route.get("/events/{event}/calendar.ics", events::calendar_ics);
+    route.get("/calendar", events::calendar);
+    route.get("/organizers", organizers::index);
     route.get("/organizers/{organizer:slug}", organizers::show);
+    route.get("/certificates", certificates::index);
     route.get("/certificates/{certificate}", certificates::verify);
+    route.get("/buat-event", pages::for_organizers);
+    route.get("/bantuan", pages::help);
+    route.get("/tentang", pages::about);
+    route.get("/privacy", pages::privacy);
+    route.get("/terms", pages::terms);
     route.get("/storage/posters/{filename}", organizer_events::serve_poster);
 
     route.middleware(RedirectIfAuthenticated).group(|route| {

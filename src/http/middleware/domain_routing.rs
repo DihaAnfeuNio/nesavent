@@ -76,7 +76,15 @@ fn is_dashboard_path(path: &str) -> bool {
 }
 
 fn is_public_catalog_path(path: &str) -> bool {
-    matches_prefix(path, "/events") || matches_prefix(path, "/organizers") || matches_prefix(path, "/certificates")
+    matches_prefix(path, "/events")
+        || matches_prefix(path, "/calendar")
+        || matches_prefix(path, "/organizers")
+        || matches_prefix(path, "/certificates")
+        || matches_prefix(path, "/buat-event")
+        || matches_prefix(path, "/bantuan")
+        || matches_prefix(path, "/tentang")
+        || matches_prefix(path, "/privacy")
+        || matches_prefix(path, "/terms")
 }
 
 fn is_shared_path(path: &str) -> bool {

@@ -147,6 +147,20 @@ async fn split_domain_routes_redirect_across_hosts_and_set_noindex_on_dashboard(
         .assert_redirect_to(format!("https://nesavent.id/organizers/{}", org.slug))
         .assert_header("x-robots-tag", "noindex, nofollow");
 
+    app.get("/calendar?month=2027-01")
+        .header("host", "dashboard.nesavent.id")
+        .await
+        .assert_found()
+        .assert_redirect_to("https://nesavent.id/calendar?month=2027-01")
+        .assert_header("x-robots-tag", "noindex, nofollow");
+
+    app.get("/privacy")
+        .header("host", "dashboard.nesavent.id")
+        .await
+        .assert_found()
+        .assert_redirect_to("https://nesavent.id/privacy")
+        .assert_header("x-robots-tag", "noindex, nofollow");
+
     // Dashboard host: /organizer succeeds with X-Robots-Tag and Inertia domains prop
     let dash_org_page = app
         .get("/organizer")

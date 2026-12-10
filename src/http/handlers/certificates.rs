@@ -1,5 +1,5 @@
 use laravel::head::{self, Head, OgType};
-use laravel::http::{Response, StatusCode, header};
+use laravel::http::{Query, Response, StatusCode, header};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -11,6 +11,43 @@ use crate::models::{Certificate, Event, Organizer, Ticket, User};
 use crate::services::certificates::{
     CertificateError, issue_or_fetch_certificate, render_certificate_pdf, resolve_certificate_title,
 };
+
+#[derive(Clone, Debug, Default, Serialize)]
+#[laravel::query]
+pub struct CertificateLookupQuery {
+    pub code: Option<String>,
+}
+
+/// Public certificate lookup form & quick verification redirect (`GET /certificates`).
+pub async fn index(Query(query): Query<CertificateLookupQuery>) -> laravel::Result<Response> {
+    let raw = query.code.as_deref().map(str::trim).unwrap_or("");
+    if !raw.is_empty() {
+        let normalized = raw.to_ascii_uppercase();
+        if let Some(cert) = Certificate::query()
+            .filter(Certificate::certificate_code.eq(&normalized))
+            .first()
+            .await?
+        {
+            return Ok(Redirect::to(format!("/certificates/{}", cert.certificate_code)).into_response());
+        }
+    }
+
+    head::merge(
+        Head::new()
+            .title("Cek & Verifikasi E-Sertifikat")
+            .description("Masukkan kode e-sertifikat Nesavent untuk memverifikasi keaslian sertifikat kegiatan mahasiswa.")
+            .og_type(OgType::Website),
+    );
+
+    Ok(inertia::render(
+        "Certificates/Index",
+        props! {
+            searched_code => raw,
+            not_found => !raw.is_empty(),
+        },
+    )
+    .into_response())
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct CertificateVerifyEventProp {

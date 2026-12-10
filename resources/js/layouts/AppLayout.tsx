@@ -83,6 +83,16 @@ export function AppLayout({
             label: 'Katalog Event',
             active: currentUrl.startsWith('/events'),
         },
+        {
+            href: '/calendar',
+            label: 'Kalender',
+            active: currentUrl.startsWith('/calendar'),
+        },
+        {
+            href: '/organizers',
+            label: 'Penyelenggara',
+            active: currentUrl.startsWith('/organizers'),
+        },
     ];
 
     if (user) {
@@ -205,12 +215,22 @@ export function AppLayout({
                                 </button>
                             </>
                         ) : (
-                            <Link
-                                href="/login"
-                                className="inline-flex h-10 items-center rounded-lg bg-unesa-navy px-4 text-sm font-semibold text-white transition-colors hover:bg-unesa-navy-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                            >
-                                Masuk
-                            </Link>
+                            <div className="flex items-center gap-2">
+                                <DomainLink
+                                    href="/buat-event"
+                                    hostContext={effectiveHostContext}
+                                    aria-current={currentUrl.startsWith('/buat-event') ? 'page' : undefined}
+                                    className="inline-flex h-10 items-center rounded-lg border border-border bg-background px-3.5 text-sm font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-secondary/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                >
+                                    Buat Event
+                                </DomainLink>
+                                <Link
+                                    href="/login"
+                                    className="inline-flex h-10 items-center rounded-lg bg-unesa-navy px-4 text-sm font-semibold text-white transition-colors hover:bg-unesa-navy-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                >
+                                    Masuk
+                                </Link>
+                            </div>
                         )}
                     </div>
 
@@ -286,13 +306,23 @@ export function AppLayout({
                                     </button>
                                 </div>
                             ) : (
-                                <Link
-                                    href="/login"
-                                    onClick={() => setMobileOpen(false)}
-                                    className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-unesa-navy text-sm font-semibold text-white transition-colors hover:bg-unesa-navy-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                >
-                                    Masuk
-                                </Link>
+                                <div className="flex flex-col gap-2">
+                                    <DomainLink
+                                        href="/buat-event"
+                                        hostContext={effectiveHostContext}
+                                        onClick={() => setMobileOpen(false)}
+                                        className="inline-flex h-11 w-full items-center justify-center rounded-lg border border-border bg-background text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                    >
+                                        Buat Event
+                                    </DomainLink>
+                                    <Link
+                                        href="/login"
+                                        onClick={() => setMobileOpen(false)}
+                                        className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-unesa-navy text-sm font-semibold text-white transition-colors hover:bg-unesa-navy-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                    >
+                                        Masuk
+                                    </Link>
+                                </div>
                             )}
                         </div>
                     </div>
@@ -328,7 +358,7 @@ export function AppLayout({
             <footer className="border-t-2 border-unesa-gold bg-unesa-navy text-slate-200">
                 <div className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
                     <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
-                        <div className="md:col-span-5">
+                        <div className="md:col-span-4">
                             <div className="flex items-center gap-2.5">
                                 <span className="flex size-8 items-center justify-center rounded-md bg-unesa-gold text-sm font-black text-slate-950">
                                     N
@@ -344,7 +374,7 @@ export function AppLayout({
                             </p>
                         </div>
 
-                        <div className="md:col-span-4">
+                        <div className="md:col-span-3">
                             <h2 className="text-xs font-bold tracking-wider text-amber-300 uppercase">Lokasi Kampus</h2>
                             <ul className="mt-3 flex flex-col gap-1.5 text-sm">
                                 {campusFooterLinks.map((item) => (
@@ -361,8 +391,8 @@ export function AppLayout({
                             </ul>
                         </div>
 
-                        <div className="md:col-span-3">
-                            <h2 className="text-xs font-bold tracking-wider text-amber-300 uppercase">Akses Cepat</h2>
+                        <div className="md:col-span-2">
+                            <h2 className="text-xs font-bold tracking-wider text-amber-300 uppercase">Eksplorasi</h2>
                             <ul className="mt-3 flex flex-col gap-1.5 text-sm">
                                 <li>
                                     <DomainLink
@@ -384,66 +414,94 @@ export function AppLayout({
                                 </li>
                                 <li>
                                     <DomainLink
-                                        href="/events?price_type=free"
+                                        href="/calendar"
                                         hostContext={effectiveHostContext}
                                         className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
                                     >
-                                        Tiket Gratis
+                                        Kalender Event
+                                    </DomainLink>
+                                </li>
+                                <li>
+                                    <DomainLink
+                                        href="/organizers"
+                                        hostContext={effectiveHostContext}
+                                        className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                    >
+                                        Penyelenggara
+                                    </DomainLink>
+                                </li>
+                                <li>
+                                    <DomainLink
+                                        href="/certificates"
+                                        hostContext={effectiveHostContext}
+                                        className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                    >
+                                        Cek Sertifikat
+                                    </DomainLink>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <div className="md:col-span-3">
+                            <h2 className="text-xs font-bold tracking-wider text-amber-300 uppercase">Informasi</h2>
+                            <ul className="mt-3 flex flex-col gap-1.5 text-sm">
+                                <li>
+                                    <DomainLink
+                                        href="/buat-event"
+                                        hostContext={effectiveHostContext}
+                                        className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                    >
+                                        Untuk Panitia
+                                    </DomainLink>
+                                </li>
+                                <li>
+                                    <DomainLink
+                                        href="/bantuan"
+                                        hostContext={effectiveHostContext}
+                                        className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                    >
+                                        Bantuan &amp; FAQ
+                                    </DomainLink>
+                                </li>
+                                <li>
+                                    <DomainLink
+                                        href="/tentang"
+                                        hostContext={effectiveHostContext}
+                                        className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                    >
+                                        Tentang Nesavent
+                                    </DomainLink>
+                                </li>
+                                <li>
+                                    <DomainLink
+                                        href="/privacy"
+                                        hostContext={effectiveHostContext}
+                                        className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                    >
+                                        Kebijakan Privasi
+                                    </DomainLink>
+                                </li>
+                                <li>
+                                    <DomainLink
+                                        href="/terms"
+                                        hostContext={effectiveHostContext}
+                                        className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                    >
+                                        Syarat &amp; Ketentuan
                                     </DomainLink>
                                 </li>
                                 {user ? (
-                                    <>
-                                        <li>
-                                            <DomainLink
-                                                href="/tickets"
-                                                hostContext={effectiveHostContext}
-                                                className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
-                                            >
-                                                Tiket Saya
-                                            </DomainLink>
-                                        </li>
-                                        <li>
-                                            <Link
-                                                href="/profile/unesa"
-                                                className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
-                                            >
-                                                Profil UNESA
-                                            </Link>
-                                        </li>
-                                        {isPortalOrganizer ? (
-                                            <li>
-                                                <DomainLink
-                                                    href="/organizer"
-                                                    hostContext={effectiveHostContext}
-                                                    className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
-                                                >
-                                                    Portal Organizer
-                                                </DomainLink>
-                                            </li>
-                                        ) : user.role === 'admin' ? (
-                                            <li>
-                                                <DomainLink
-                                                    href="/admin"
-                                                    hostContext={effectiveHostContext}
-                                                    className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
-                                                >
-                                                    Panel Admin
-                                                </DomainLink>
-                                            </li>
-                                        ) : (
-                                            <li>
-                                                <DomainLink
-                                                    href="/organizer/apply"
-                                                    hostContext={effectiveHostContext}
-                                                    className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
-                                                >
-                                                    Ajukan Organizer
-                                                </DomainLink>
-                                            </li>
-                                        )}
-                                    </>
+                                    <li className="mt-1 border-t border-white/15 pt-2">
+                                        <DomainLink
+                                            href="/tickets"
+                                            hostContext={effectiveHostContext}
+                                            className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                        >
+                                            Tiket Saya
+                                        </DomainLink>
+                                    </li>
                                 ) : (
-                                    <li>
+                                    <li className="mt-1 border-t border-white/15 pt-2">
                                         <Link
                                             href="/login"
                                             className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"

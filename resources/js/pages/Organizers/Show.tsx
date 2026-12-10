@@ -37,11 +37,11 @@ export default function Show({
             <div className="flex flex-col gap-6 sm:gap-8">
                 <div>
                     <Link
-                        href="/"
+                        href="/organizers"
                         className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-0"
                     >
                         <ArrowLeft className="size-4" aria-hidden="true" />
-                        Kembali ke Katalog Event
+                        Semua Penyelenggara
                     </Link>
                 </div>
 

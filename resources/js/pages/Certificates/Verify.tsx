@@ -132,13 +132,18 @@ export default function Verify({ certificate }: { certificate: CertificateVerify
                                 <ShieldCheck className="size-4 shrink-0 text-emerald-700" aria-hidden="true" />
                                 Diterbitkan melalui Nesavent, platform independen komunitas kampus di lingkungan UNESA.
                             </p>
-                            <Link
-                                href={`/events/${certificate.event.slug}`}
-                                className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                            >
-                                Lihat Detail Event
-                                <ExternalLink className="size-3.5" aria-hidden="true" />
-                            </Link>
+                            <div className="flex items-center gap-2">
+                                <Link href="/certificates" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                                    Cek Kode Lain
+                                </Link>
+                                <Link
+                                    href={`/events/${certificate.event.slug}`}
+                                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                >
+                                    Lihat Detail Event
+                                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                                </Link>
+                            </div>
                         </div>
                     </CardContent>
                 </Card>

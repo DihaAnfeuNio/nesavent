@@ -31,6 +31,8 @@ export function getTargetSide(href: string): HostSide | 'shared' {
         pathname === '/' ||
         pathname === '/events' ||
         pathname.startsWith('/events/') ||
+        pathname === '/calendar' ||
+        pathname.startsWith('/calendar/') ||
         pathname === '/tickets' ||
         pathname.startsWith('/tickets/') ||
         pathname === '/orders' ||
@@ -38,7 +40,17 @@ export function getTargetSide(href: string): HostSide | 'shared' {
         pathname === '/organizers' ||
         pathname.startsWith('/organizers/') ||
         pathname === '/certificates' ||
-        pathname.startsWith('/certificates/')
+        pathname.startsWith('/certificates/') ||
+        pathname === '/buat-event' ||
+        pathname.startsWith('/buat-event/') ||
+        pathname === '/bantuan' ||
+        pathname.startsWith('/bantuan/') ||
+        pathname === '/tentang' ||
+        pathname.startsWith('/tentang/') ||
+        pathname === '/privacy' ||
+        pathname.startsWith('/privacy/') ||
+        pathname === '/terms' ||
+        pathname.startsWith('/terms/')
     ) {
         return 'public';
     }

@@ -127,6 +127,35 @@ export interface PublicOrganizerProfile extends PublicOrganizerSummary {
     contact_info: string;
 }
 
+export interface PublicOrganizerDirectoryItem {
+    id: number;
+    name: string;
+    slug: string;
+    org_type: OrgType;
+    faculty: Faculty | null;
+    campus_location: CampusLocation;
+    description: string;
+    upcoming_event_count: number;
+    total_event_count: number;
+}
+
+export interface CalendarEventItem {
+    id: number;
+    title: string;
+    slug: string;
+    category: EventCategory;
+    campus_location: CampusLocation;
+    venue_name: string;
+    start_at: string;
+    end_at: string;
+    start_date_iso: string;
+    end_date_iso: string;
+    start_time_wib: string;
+    organizer_name: string;
+    min_price_idr: number | null;
+    has_free_tier: boolean;
+}
+
 export interface PublicTier {
     id: number;
     name: string;
