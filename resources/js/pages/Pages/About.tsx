@@ -5,8 +5,8 @@ import { AppLayout } from '@/layouts/AppLayout';
 
 const CAMPUSES = [
     { name: 'Kampus 1 Ketintang', area: 'Surabaya Selatan (FT, FEB, FMIPA, FISIPOL, FH, FV)' },
-    { name: 'Kampus 2 Lidah Wetan', area: 'Surabaya Barat (FIP, FBS, FIKK, FPsi, Pascasarjana)' },
-    { name: 'Kampus 3 Moestopo', area: 'Surabaya Pusat (FK dan FKP)' },
+    { name: 'Kampus 2 Lidah Wetan', area: 'Surabaya Barat (FIP, FBS, FIKK, FPsi, FK, Pascasarjana)' },
+    { name: 'Kampus 3 Moestopo', area: 'Surabaya Pusat (FKP)' },
     { name: 'Kampus 5 Magetan', area: 'Magetan (PSDKU UNESA)' },
     { name: 'Online / Hybrid', area: 'Webinar, kelas daring, dan kegiatan lintas kota' },
 ];

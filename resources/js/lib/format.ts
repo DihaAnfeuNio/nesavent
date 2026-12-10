@@ -47,8 +47,8 @@ export const FACULTY_LABELS: Record<Faculty, string> = {
 
 const FACULTY_CAMPUS_ORDER: ReadonlyArray<{ label: string; codes: ReadonlyArray<string> }> = [
     { label: 'Kampus 1 Ketintang', codes: ['FT', 'FEB', 'FMIPA', 'FISIPOL', 'FH', 'FV'] },
-    { label: 'Kampus 2 Lidah Wetan', codes: ['FIP', 'FBS', 'FIKK', 'FPsi'] },
-    { label: 'Kampus 3 Moestopo', codes: ['FK', 'FKP'] },
+    { label: 'Kampus 2 Lidah Wetan', codes: ['FIP', 'FBS', 'FIKK', 'FPsi', 'FK'] },
+    { label: 'Kampus 3 Moestopo', codes: ['FKP'] },
     { label: 'Kampus 5 Magetan', codes: ['PSDKU'] },
     { label: 'Lintas Fakultas', codes: ['LINTAS_FAKULTAS'] },
 ];
