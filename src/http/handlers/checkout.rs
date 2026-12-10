@@ -129,6 +129,7 @@ pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order
     let is_expired =
         order.status == OrderStatus::Expired || (order.status == OrderStatus::Pending && order.expires_at <= now);
     let attendees = order.attendees().unwrap_or_default();
+    let server_now_ts = now.as_second();
 
     Ok(inertia::render(
         "Orders/Pay",
@@ -140,6 +141,7 @@ pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order
             qris_payload,
             is_expired,
             is_simulation,
+            server_now_ts,
         },
     ))
 }

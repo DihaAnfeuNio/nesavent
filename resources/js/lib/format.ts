@@ -118,6 +118,7 @@ export function formatDateTimeId(isoOrTs: string | null | undefined): string {
         year: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
+        timeZone: 'Asia/Jakarta',
     }).format(d);
 }
 
@@ -129,11 +130,13 @@ export function formatCompactDateTimeId(isoOrTs: string | null | undefined): str
         weekday: 'short',
         day: 'numeric',
         month: 'short',
+        timeZone: 'Asia/Jakarta',
     }).format(d);
     const timePart = new Intl.DateTimeFormat('id-ID', {
         hour: '2-digit',
         minute: '2-digit',
         hour12: false,
+        timeZone: 'Asia/Jakarta',
     }).format(d);
     return `${datePart} · ${timePart} WIB`;
 }
@@ -141,9 +144,15 @@ export function formatCompactDateTimeId(isoOrTs: string | null | undefined): str
 export function getEventDateParts(isoOrTs: string): { day: string; month: string; weekday: string } | null {
     const d = new Date(isoOrTs);
     if (Number.isNaN(d.getTime())) return null;
-    const day = new Intl.DateTimeFormat('id-ID', { day: 'numeric' }).format(d);
-    const month = new Intl.DateTimeFormat('id-ID', { month: 'short' }).format(d).replace(/\.$/, '').toUpperCase();
-    const weekday = new Intl.DateTimeFormat('id-ID', { weekday: 'short' }).format(d).replace(/\.$/, '').toUpperCase();
+    const day = new Intl.DateTimeFormat('id-ID', { day: 'numeric', timeZone: 'Asia/Jakarta' }).format(d);
+    const month = new Intl.DateTimeFormat('id-ID', { month: 'short', timeZone: 'Asia/Jakarta' })
+        .format(d)
+        .replace(/\.$/, '')
+        .toUpperCase();
+    const weekday = new Intl.DateTimeFormat('id-ID', { weekday: 'short', timeZone: 'Asia/Jakarta' })
+        .format(d)
+        .replace(/\.$/, '')
+        .toUpperCase();
     return { day, month, weekday };
 }
 
@@ -156,10 +165,19 @@ export function formatDateRangeId(start: string, end: string): string {
         day: 'numeric',
         month: 'short',
         year: 'numeric',
+        timeZone: 'Asia/Jakarta',
     }).format(s);
-    const startTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' }).format(s);
+    const startTime = new Intl.DateTimeFormat('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Asia/Jakarta',
+    }).format(s);
     if (Number.isNaN(e.getTime())) return `${dateStr} · ${startTime}`;
-    const endTime = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' }).format(e);
+    const endTime = new Intl.DateTimeFormat('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Asia/Jakarta',
+    }).format(e);
     return `${dateStr} · ${startTime}-${endTime} WIB`;
 }
 

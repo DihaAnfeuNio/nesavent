@@ -20,6 +20,7 @@ export default function Pay({
     qris_payload,
     is_expired,
     is_simulation,
+    server_now_ts,
 }: {
     order: OrderModel;
     event: { id: number; title: string; slug: string; venue_name: string; start_at: string; status: EventStatus };
@@ -28,9 +29,11 @@ export default function Pay({
     qris_payload: string;
     is_expired: boolean;
     is_simulation: boolean;
+    server_now_ts?: number;
 }) {
     const [remainingSec, setRemainingSec] = useState<number>(() => {
-        const diff = Math.floor((new Date(order.expires_at).getTime() - Date.now()) / 1000);
+        const nowSec = server_now_ts ?? Math.floor(Date.now() / 1000);
+        const diff = Math.floor(new Date(order.expires_at).getTime() / 1000) - nowSec;
         return Math.max(0, diff);
     });
     const [processing, setProcessing] = useState(false);

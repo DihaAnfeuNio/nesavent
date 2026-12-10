@@ -28,6 +28,7 @@ export function CheckoutDrawer({
     canCheckout,
     userUnesaEligible,
     waitlistedTierIds = [],
+    serverNowTs,
 }: {
     eventSlug: string;
     audienceType: AudienceType;
@@ -35,12 +36,18 @@ export function CheckoutDrawer({
     canCheckout: boolean;
     userUnesaEligible: boolean;
     waitlistedTierIds?: number[];
+    serverNowTs?: number;
 }) {
     const page = usePage<SharedPageProps>();
     const user = page.props.auth?.user ?? null;
     const errors = page.props.errors ?? {};
 
-    const [nowMs, setNowMs] = useState<number>(() => Date.now());
+    const [nowMs, setNowMs] = useState<number>(() => (serverNowTs !== undefined ? serverNowTs * 1000 : Date.now()));
+    useEffect(() => {
+        if (serverNowTs !== undefined) {
+            setNowMs(serverNowTs * 1000);
+        }
+    }, [serverNowTs]);
     useEffect(() => {
         const id = setInterval(() => setNowMs(Date.now()), 30_000);
         return () => clearInterval(id);

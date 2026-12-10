@@ -21,6 +21,7 @@ export default function Show({
     can_checkout,
     user_unesa_eligible,
     waitlisted_tier_ids = [],
+    server_now_ts,
 }: {
     event: PublicEventDetail;
     organizer: PublicOrganizerSummary;
@@ -29,6 +30,7 @@ export default function Show({
     can_checkout: boolean;
     user_unesa_eligible: boolean;
     waitlisted_tier_ids?: number[];
+    server_now_ts?: number;
 }) {
     const [tiers, setTiers] = useState<PublicTier[]>(initialTiers);
 
@@ -197,6 +199,7 @@ export default function Show({
                             canCheckout={can_checkout}
                             userUnesaEligible={user_unesa_eligible}
                             waitlistedTierIds={waitlisted_tier_ids}
+                            serverNowTs={server_now_ts}
                         />
                     </div>
                 </div>

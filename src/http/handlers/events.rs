@@ -1,3 +1,4 @@
+use laravel::head::{self, Head, OgImage, OgType};
 use laravel::http::{Query, Response, StatusCode, header};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
@@ -168,6 +169,33 @@ pub fn to_public_event_card(event: &Event) -> PublicEventCard {
     }
 }
 
+/// Collapses whitespace and truncates metadata descriptions safely to 160 characters.
+pub(crate) fn trimmed_meta_description(primary: &str, fallback: &str) -> String {
+    let source = if !primary.trim().is_empty() { primary } else { fallback };
+    let compact: String = source.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = compact.chars();
+    let truncated: String = chars.by_ref().take(160).collect();
+    if chars.next().is_some() {
+        format!("{truncated}...")
+    } else {
+        truncated
+    }
+}
+
+fn resolve_poster_url(poster_path: &str) -> Option<String> {
+    let trimmed = poster_path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") || trimmed.starts_with('/') {
+        Some(trimmed.to_string())
+    } else if let Some(rest) = trimmed.strip_prefix("posters/") {
+        Some(format!("/storage/posters/{rest}"))
+    } else {
+        Some(format!("/storage/posters/{trimmed}"))
+    }
+}
+
 /// Renders the public UNESA event catalog on the homepage (`GET /`).
 pub async fn home(filters: Query<CatalogFilters>) -> laravel::Result<Page> {
     index(filters).await
@@ -242,6 +270,12 @@ pub async fn index(Query(filters): Query<CatalogFilters>) -> laravel::Result<Pag
         events.push(to_public_event_card(ev));
     }
 
+    head::merge(
+        Head::new()
+            .title("Katalog Event Kampus")
+            .description("Jelajahi seminar, festival, lomba, dan pelatihan mahasiswa lintas kampus UNESA di Nesavent."),
+    );
+
     Ok(inertia::render(
         "Events/Index",
         props! {
@@ -300,6 +334,21 @@ pub async fn show(mut event: Event, request: Request) -> laravel::Result<Page> {
         Vec::new()
     };
 
+    let meta_desc = trimmed_meta_description(&event.summary, &event.description);
+    let mut page_head = Head::new().title(&event.title).og_type(OgType::Website);
+    if !meta_desc.is_empty() {
+        page_head = page_head.description(meta_desc);
+    }
+    if let Some(poster_url) = event.poster_path.as_deref().and_then(resolve_poster_url) {
+        page_head = page_head.og_image(OgImage::new(poster_url).alt(&event.title));
+    }
+    if event.status == EventStatus::Draft {
+        page_head = page_head.hidden_from_robots();
+    }
+    head::merge(page_head);
+
+    let server_now_ts = laravel::now().timestamp().as_second();
+
     let detail = PublicEventDetail {
         id: event.id,
         organizer_id: event.organizer_id,
@@ -331,6 +380,7 @@ pub async fn show(mut event: Event, request: Request) -> laravel::Result<Page> {
             can_checkout,
             user_unesa_eligible,
             waitlisted_tier_ids,
+            server_now_ts,
             options => unesa_reference_options(),
         },
     ))

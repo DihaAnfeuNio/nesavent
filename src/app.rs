@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::head::{Head, OgType, Robots, TwitterCard};
 use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
@@ -26,6 +27,19 @@ pub fn configure() -> ApplicationBuilder {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);
             });
+        })
+        .with_head(|head, _config| {
+            head.defaults(
+                Head::new()
+                    .title("Nesavent: Tiket & Event Kampus UNESA")
+                    .title_template("%s | Nesavent")
+                    .description("Platform tiket dan direktori agenda kegiatan kampus di lingkungan UNESA.")
+                    .canonical()
+                    .og_type(OgType::Website)
+                    .og_site_name("Nesavent")
+                    .twitter_card(TwitterCard::SummaryLargeImage),
+            );
+            head.errors(Head::new().robots([Robots::NoIndex, Robots::Follow]));
         })
 }
 

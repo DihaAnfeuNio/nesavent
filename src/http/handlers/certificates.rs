@@ -1,3 +1,4 @@
+use laravel::head::{self, Head, OgType};
 use laravel::http::{Response, StatusCode, header};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
@@ -83,6 +84,18 @@ pub async fn verify(mut certificate: Certificate) -> laravel::Result<Page> {
     let ticket: &Ticket = &certificate.ticket;
     let organizer = Organizer::find_or_fail(event.organizer_id).await?;
 
+    let certificate_title = resolve_certificate_title(event);
+    let meta_desc = format!(
+        "Sertifikat partisipasi terverifikasi untuk {} pada kegiatan {} oleh {}.",
+        certificate.recipient_name, certificate_title, organizer.name
+    );
+    head::merge(
+        Head::new()
+            .title(format!("Verifikasi Sertifikat {}", certificate.certificate_code))
+            .description(meta_desc)
+            .og_type(OgType::Website),
+    );
+
     let prop = CertificateVerifyProp {
         certificate_code: certificate.certificate_code,
         recipient_name: certificate.recipient_name,
@@ -90,7 +103,7 @@ pub async fn verify(mut certificate: Certificate) -> laravel::Result<Page> {
         ticket_code: ticket.ticket_code.clone(),
         event: CertificateVerifyEventProp {
             title: event.title.clone(),
-            certificate_title: resolve_certificate_title(event),
+            certificate_title,
             slug: event.slug.clone(),
             venue_name: event.venue_name.clone(),
             campus_location: event.campus_location,

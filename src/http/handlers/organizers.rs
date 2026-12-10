@@ -1,10 +1,11 @@
 use std::cmp::Reverse;
 
+use laravel::head::{self, Head, OgType};
 use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
 use crate::domain::unesa::{CampusLocation, EventStatus, Faculty, OrgType, OrganizerStatus};
-use crate::http::handlers::events::{PublicEventCard, to_public_event_card};
+use crate::http::handlers::events::{PublicEventCard, to_public_event_card, trimmed_meta_description};
 use crate::models::{Event, Organizer};
 
 /// Public organizer profile payload exposed without private moderation or owner fields.
@@ -71,6 +72,14 @@ pub async fn show(organizer: Organizer) -> laravel::Result<Page> {
 
     let is_suspended = organizer.status == OrganizerStatus::Suspended;
     let profile = PublicOrganizerProfile::from(&organizer);
+    let fallback_desc = format!("Profil penyelenggara {} di Nesavent.", organizer.name);
+    let meta_desc = trimmed_meta_description(&organizer.description, &fallback_desc);
+    head::merge(
+        Head::new()
+            .title(&organizer.name)
+            .description(meta_desc)
+            .og_type(OgType::Website),
+    );
 
     Ok(inertia::render(
         "Organizers/Show",
