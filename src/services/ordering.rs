@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use laravel::db::sqlx;
 use laravel::errors::Status;
 use laravel::time::{Dates, Timestamp, ToSpan};
+use laravel::workflow;
 
 use crate::config::services::UnesaConfig;
 use crate::domain::unesa::{
@@ -15,6 +16,7 @@ use crate::models::{Order, OrderAttendee};
 use crate::services::payment::{PaymentProvider, active_provider};
 use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
 use crate::services::ticket_crypto::generate_ticket_code;
+use crate::workflows::{OrderHoldResolution, OrderHoldWorkflow, hold_token};
 
 pub const MAX_ACTIVE_PENDING_ORDERS_PER_USER: i64 = 3;
 
@@ -277,6 +279,35 @@ async fn insert_issued_tickets(
         }
     }
     Ok(())
+}
+
+/// Idempotently marks a single expired `pending` order as `expired`, restores `reserved_count`
+/// and promo `used_count`, and dispatches waitlist notifications post-commit.
+pub async fn release_single_expired_order(order_id: i64, now: Timestamp) -> Result<u64, OrderError> {
+    let now_str = format_sqlite_timestamp(now);
+    let released_tiers = with_immediate_tx::<Vec<(i64, i64)>, OrderError, _>(move |conn| {
+        Box::pin(async move {
+            let expired_rows: Vec<ExpiredOrderRow> = sqlx::query_as(
+                "SELECT id, event_id, ticket_tier_id, quantity, promo_code_id FROM orders \
+                 WHERE id = ? AND status = 'pending' AND expires_at <= ?",
+            )
+            .bind(order_id)
+            .bind(&now_str)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(laravel::Error::from)?;
+
+            release_expired_rows_in_tx(conn, &now_str, expired_rows).await
+        })
+    })
+    .await?;
+
+    let released_count = released_tiers.len() as u64;
+    if released_count > 0 {
+        dispatch_waitlist_notifications(released_tiers).await;
+    }
+
+    Ok(released_count)
 }
 
 /// Idempotently marks expired `pending` orders as `expired`, restores `reserved_count`
@@ -644,8 +675,19 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
     }
 
     let order = Order::find_or_fail(order_id).await.map_err(OrderError::from)?;
-    if order.status == OrderStatus::Paid
-        && let Err(err) = (OrderPaid { order_id: order.id }).dispatch().await
+    if order.status == OrderStatus::Paid {
+        if let Err(err) = (OrderPaid { order_id: order.id }).dispatch().await {
+            laravel::report(err);
+        }
+    } else if order.status == OrderStatus::Pending
+        && let Err(err) = (OrderHoldWorkflow {
+            order_id: order.id,
+            expires_at: order.expires_at.as_second(),
+        })
+        .start()
+        .unique(format!("orders.hold.{}", order.id))
+        .claim(hold_token(order.id))
+        .await
     {
         laravel::report(err);
     }
@@ -760,6 +802,7 @@ pub async fn confirm_simulated_payment(order_id: i64, actor_user_id: i64, now: T
     if let Err(err) = (OrderPaid { order_id: order.id }).dispatch().await {
         laravel::report(err);
     }
+    let _ = workflow::resume(hold_token(order.id), OrderHoldResolution::Paid).await;
 
     Ok(order)
 }
@@ -840,6 +883,7 @@ pub async fn cancel_pending_order(order_id: i64, actor_user_id: i64, now: Timest
 
     if let Some((event_id, ticket_tier_id)) = released_tier {
         dispatch_waitlist_notifications(vec![(event_id, ticket_tier_id)]).await;
+        let _ = workflow::resume(hold_token(order_id), OrderHoldResolution::Cancelled).await;
     }
 
     Order::find_or_fail(order_id).await.map_err(OrderError::from)
@@ -1112,10 +1156,11 @@ pub async fn settle_order_from_webhook(
     })
     .await?;
 
-    if let WebhookSettlementOutcome::Settled { order_id, .. } = &outcome
-        && let Err(err) = (OrderPaid { order_id: *order_id }).dispatch().await
-    {
-        laravel::report(err);
+    if let WebhookSettlementOutcome::Settled { order_id, .. } = &outcome {
+        if let Err(err) = (OrderPaid { order_id: *order_id }).dispatch().await {
+            laravel::report(err);
+        }
+        let _ = workflow::resume(hold_token(*order_id), OrderHoldResolution::Paid).await;
     }
 
     Ok(outcome)

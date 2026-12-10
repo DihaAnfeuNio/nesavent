@@ -4,12 +4,14 @@ use laravel::http::UploadedFile;
 use laravel::model::update;
 use laravel::storage;
 use laravel::time::Timestamp;
+use laravel::workflow;
 
 use crate::domain::unesa::EventStatus;
 use crate::events::EventCancelled;
 use crate::models::{Event, Order, TicketTier};
 use crate::services::audit::{self, AuditContext};
 use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
+use crate::workflows::{OrderHoldResolution, hold_token};
 
 pub const MAX_POSTER_BYTES: usize = 2 * 1024 * 1024;
 
@@ -213,7 +215,7 @@ pub async fn transition_event_status(
     let now_str = format_sqlite_timestamp(laravel::now().timestamp());
     let audit_ctx = audit_ctx.cloned();
 
-    with_immediate_tx::<(), LifecycleError, _>(move |conn| {
+    let cancelled_order_ids = with_immediate_tx::<Vec<i64>, LifecycleError, _>(move |conn| {
         Box::pin(async move {
             let current_event: Option<(i64, String, String, String)> =
                 sqlx::query_as("SELECT organizer_id, title, slug, status FROM events WHERE id = ?")
@@ -240,6 +242,7 @@ pub async fn transition_event_status(
             .await
             .map_err(laravel::Error::from)?;
 
+            let mut cancelled_order_ids = Vec::new();
             for (order_id, tier_id, qty, promo_code_id) in pending_orders {
                 let cancelled = sqlx::query(
                     "UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'pending'",
@@ -251,6 +254,7 @@ pub async fn transition_event_status(
                 .map_err(laravel::Error::from)?;
 
                 if cancelled.rows_affected() == 1 {
+                    cancelled_order_ids.push(order_id);
                     sqlx::query(
                         "UPDATE ticket_tiers SET reserved_count = reserved_count - ?, updated_at = ? \
                          WHERE id = ? AND reserved_count >= ?",
@@ -312,10 +316,14 @@ pub async fn transition_event_status(
                 .await?;
             }
 
-            Ok(())
+            Ok(cancelled_order_ids)
         })
     })
     .await?;
+
+    for order_id in cancelled_order_ids {
+        let _ = workflow::resume(hold_token(order_id), OrderHoldResolution::Cancelled).await;
+    }
 
     let event = Event::find(event_id)
         .await?
