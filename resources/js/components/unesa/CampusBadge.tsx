@@ -1,3 +1,4 @@
+import { Link } from '@inertiajs/react';
 import { GraduationCap, MapPin } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -9,6 +10,7 @@ import {
     ORGANIZER_MEMBER_ROLE_LABELS,
     ORGANIZER_STATUS_LABELS,
 } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import type {
     AudienceType,
     CampusLocation,
@@ -19,29 +21,58 @@ import type {
     OrganizerStatus,
 } from '@/types/nesavent';
 
-export function CampusBadge({ campus }: { campus: CampusLocation }) {
+const INTERACTIVE_BADGE_CLASS = 'transition-colors hover:border-primary/50 hover:bg-secondary hover:text-unesa-navy';
+
+function wrapIfLink(href: string | undefined, badge: React.ReactNode) {
+    if (!href) return badge;
     return (
-        <Badge variant="secondary">
-            <MapPin className="size-3" />
-            {CAMPUS_LABELS[campus] ?? campus}
-        </Badge>
+        <Link
+            href={href}
+            className="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+            {badge}
+        </Link>
     );
 }
 
-export function FacultyBadge({ faculty }: { faculty: Faculty }) {
-    return <Badge variant="outline">{FACULTY_LABELS[faculty] ?? faculty}</Badge>;
+export function CampusBadge({ campus, href }: { campus: CampusLocation; href?: string }) {
+    return wrapIfLink(
+        href,
+        <Badge variant="secondary" className={cn(href && 'transition-colors hover:bg-unesa-navy hover:text-white')}>
+            <MapPin className="size-3" aria-hidden="true" />
+            {CAMPUS_LABELS[campus] ?? campus}
+        </Badge>,
+    );
 }
 
-export function AudienceBadge({ audience }: { audience: AudienceType }) {
+export function FacultyBadge({ faculty, href }: { faculty: Faculty; href?: string }) {
+    return wrapIfLink(
+        href,
+        <Badge variant="outline" className={cn(href && INTERACTIVE_BADGE_CLASS)}>
+            {FACULTY_LABELS[faculty] ?? faculty}
+        </Badge>,
+    );
+}
+
+export function AudienceBadge({ audience, href }: { audience: AudienceType; href?: string }) {
     if (audience === 'unesa_only') {
-        return (
-            <Badge variant="gold">
-                <GraduationCap className="size-3" />
+        return wrapIfLink(
+            href,
+            <Badge
+                variant="gold"
+                className={cn(href && 'transition-colors hover:border-unesa-gold hover:bg-amber-200/80')}
+            >
+                <GraduationCap className="size-3" aria-hidden="true" />
                 {AUDIENCE_LABELS.unesa_only}
-            </Badge>
+            </Badge>,
         );
     }
-    return <Badge variant="outline">{AUDIENCE_LABELS.public}</Badge>;
+    return wrapIfLink(
+        href,
+        <Badge variant="outline" className={cn(href && INTERACTIVE_BADGE_CLASS)}>
+            {AUDIENCE_LABELS.public}
+        </Badge>,
+    );
 }
 
 export function EventStatusBadge({ status }: { status: EventStatus }) {

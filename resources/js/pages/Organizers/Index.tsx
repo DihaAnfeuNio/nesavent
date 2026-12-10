@@ -7,9 +7,10 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { AppLayout } from '@/layouts/AppLayout';
-import { CAMPUS_SHORT_LABELS, FACULTY_LABELS, ORG_TYPE_LABELS } from '@/lib/format';
+import { CAMPUS_SHORT_LABELS, FACULTY_LABELS, ORG_TYPE_LABELS, groupFacultyOptions } from '@/lib/format';
 import type {
     CampusLocation,
+    Faculty,
     PublicOrganizerDirectoryItem,
     SelectOption,
     UnesaReferenceOptions,
@@ -141,7 +142,7 @@ export default function Index({
     if (faculty) {
         activeChips.push({
             key: 'faculty',
-            label: findOptionLabel(options.faculties, faculty),
+            label: FACULTY_LABELS[faculty as Faculty] ?? findOptionLabel(options.faculties, faculty),
             onClear: () => {
                 setFaculty('');
                 applyFilters({ faculty: '' });
@@ -312,10 +313,14 @@ export default function Index({
                                     }}
                                 >
                                     <option value="">Semua Fakultas</option>
-                                    {options.faculties.map((f) => (
-                                        <option key={f.value} value={f.value}>
-                                            {f.label}
-                                        </option>
+                                    {groupFacultyOptions(options.faculties).map((group) => (
+                                        <optgroup key={group.label} label={group.label}>
+                                            {group.items.map((f) => (
+                                                <option key={f.value} value={f.value}>
+                                                    {f.label}
+                                                </option>
+                                            ))}
+                                        </optgroup>
                                     ))}
                                 </Select>
                             </div>
@@ -389,11 +394,7 @@ export default function Index({
                                 }`}
                             >
                                 {organizers.map((org) => (
-                                    <Link
-                                        key={org.id}
-                                        href={`/organizers/${org.slug}`}
-                                        className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                    >
+                                    <article key={org.id} className="group relative h-full rounded-xl">
                                         <Card className="flex h-full flex-col justify-between border-border/90 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md">
                                             <CardHeader className="gap-3 pb-3">
                                                 <div className="flex items-start gap-3">
@@ -404,18 +405,47 @@ export default function Index({
                                                         {getOrganizerMonogram(org.name)}
                                                     </div>
                                                     <div className="min-w-0 flex-1">
-                                                        <div className="flex flex-wrap items-center gap-1.5">
-                                                            <Badge variant="secondary" className="text-[11px]">
-                                                                {ORG_TYPE_LABELS[org.org_type] ?? org.org_type}
-                                                            </Badge>
-                                                            <Badge variant="outline" className="text-[11px]">
-                                                                <MapPin className="size-3" aria-hidden="true" />
-                                                                {CAMPUS_SHORT_LABELS[org.campus_location] ??
-                                                                    org.campus_location}
-                                                            </Badge>
+                                                        <div className="relative z-10 flex flex-wrap items-center gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setOrgType(org.org_type);
+                                                                    applyFilters({ org_type: org.org_type });
+                                                                }}
+                                                                className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                                            >
+                                                                <Badge
+                                                                    variant="secondary"
+                                                                    className="text-[11px] transition-colors hover:bg-unesa-navy hover:text-white"
+                                                                >
+                                                                    {ORG_TYPE_LABELS[org.org_type] ?? org.org_type}
+                                                                </Badge>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setCampus(org.campus_location);
+                                                                    applyFilters({ campus: org.campus_location });
+                                                                }}
+                                                                className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                                            >
+                                                                <Badge
+                                                                    variant="outline"
+                                                                    className="text-[11px] transition-colors hover:border-primary/50 hover:bg-secondary hover:text-unesa-navy"
+                                                                >
+                                                                    <MapPin className="size-3" aria-hidden="true" />
+                                                                    {CAMPUS_SHORT_LABELS[org.campus_location] ??
+                                                                        org.campus_location}
+                                                                </Badge>
+                                                            </button>
                                                         </div>
                                                         <h2 className="mt-1.5 line-clamp-2 text-base font-bold text-foreground transition-colors group-hover:text-unesa-navy">
-                                                            {org.name}
+                                                            <Link
+                                                                href={`/organizers/${org.slug}`}
+                                                                className="rounded-sm after:absolute after:inset-0 after:z-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+                                                            >
+                                                                {org.name}
+                                                            </Link>
                                                         </h2>
                                                     </div>
                                                 </div>
@@ -427,12 +457,22 @@ export default function Index({
                                                         {org.description}
                                                     </p>
                                                 )}
-                                                <div className="flex items-center justify-between border-t border-border/70 pt-3 text-xs text-muted-foreground">
-                                                    <span className="truncate font-medium">
-                                                        {org.faculty
-                                                            ? (FACULTY_LABELS[org.faculty] ?? org.faculty)
-                                                            : 'Lintas Fakultas'}
-                                                    </span>
+                                                <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground">
+                                                    {org.faculty ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                const fac = org.faculty ?? '';
+                                                                setFaculty(fac);
+                                                                applyFilters({ faculty: fac });
+                                                            }}
+                                                            className="relative z-10 cursor-pointer truncate font-medium text-muted-foreground transition-colors hover:text-unesa-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                                        >
+                                                            {FACULTY_LABELS[org.faculty] ?? org.faculty}
+                                                        </button>
+                                                    ) : (
+                                                        <span className="truncate font-medium">Lintas Fakultas</span>
+                                                    )}
                                                     <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-unesa-navy tabular-nums">
                                                         <CalendarDays className="size-3.5" aria-hidden="true" />
                                                         {org.upcoming_event_count > 0
@@ -442,7 +482,7 @@ export default function Index({
                                                 </div>
                                             </CardContent>
                                         </Card>
-                                    </Link>
+                                    </article>
                                 ))}
                             </div>
                         )}

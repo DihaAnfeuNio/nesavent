@@ -148,13 +148,27 @@ export default function Show({
                         <div className="flex flex-col gap-6">
                             <header className="flex flex-col gap-3">
                                 <div className="flex flex-wrap gap-2">
-                                    <CampusBadge campus={event.campus_location} />
-                                    <FacultyBadge faculty={event.faculty} />
-                                    <AudienceBadge audience={event.audience_type} />
-                                    <Badge variant="outline">
-                                        <Tag className="size-3" aria-hidden="true" />
-                                        {CATEGORY_LABELS[event.category] ?? event.category}
-                                    </Badge>
+                                    <CampusBadge
+                                        campus={event.campus_location}
+                                        href={`/events?campus=${event.campus_location}`}
+                                    />
+                                    <FacultyBadge faculty={event.faculty} href={`/events?faculty=${event.faculty}`} />
+                                    <AudienceBadge
+                                        audience={event.audience_type}
+                                        href={`/events?audience=${event.audience_type}`}
+                                    />
+                                    <Link
+                                        href={`/events?category=${event.category}`}
+                                        className="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                    >
+                                        <Badge
+                                            variant="outline"
+                                            className="transition-colors hover:border-primary/50 hover:bg-secondary hover:text-unesa-navy"
+                                        >
+                                            <Tag className="size-3" aria-hidden="true" />
+                                            {CATEGORY_LABELS[event.category] ?? event.category}
+                                        </Badge>
+                                    </Link>
                                 </div>
                                 <h1 className="text-2xl leading-tight font-extrabold tracking-tight text-foreground sm:text-3xl">
                                     {event.title}
@@ -215,9 +229,17 @@ export default function Show({
                                                 <Users className="size-3.5 text-primary" aria-hidden="true" />
                                                 {organizer.name}
                                             </Link>
-                                            <Badge variant="secondary">
-                                                {ORG_TYPE_LABELS[organizer.org_type] ?? organizer.org_type}
-                                            </Badge>
+                                            <Link
+                                                href={`/organizers?org_type=${organizer.org_type}`}
+                                                className="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                            >
+                                                <Badge
+                                                    variant="secondary"
+                                                    className="transition-colors hover:bg-unesa-navy hover:text-white"
+                                                >
+                                                    {ORG_TYPE_LABELS[organizer.org_type] ?? organizer.org_type}
+                                                </Badge>
+                                            </Link>
                                         </div>
                                     </div>
                                 </div>

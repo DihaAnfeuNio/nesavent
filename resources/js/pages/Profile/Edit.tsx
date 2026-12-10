@@ -9,6 +9,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { AppLayout } from '@/layouts/AppLayout';
+import { groupFacultyOptions } from '@/lib/format';
 import type { AuthUser, UnesaReferenceOptions } from '@/types/nesavent';
 
 export default function Edit({
@@ -202,10 +203,14 @@ export default function Edit({
                                             onChange={(e) => form.setData('faculty', e.target.value)}
                                         >
                                             <option value="">Pilih Fakultas...</option>
-                                            {options.faculties.map((f) => (
-                                                <option key={f.value} value={f.value}>
-                                                    {f.label}
-                                                </option>
+                                            {groupFacultyOptions(options.faculties).map((group) => (
+                                                <optgroup key={group.label} label={group.label}>
+                                                    {group.items.map((f) => (
+                                                        <option key={f.value} value={f.value}>
+                                                            {f.label}
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
                                             ))}
                                         </Select>
                                         <FieldError message={form.errors.faculty} />

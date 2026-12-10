@@ -6,8 +6,8 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { EventCard } from '@/components/unesa/EventCard';
 import { AppLayout } from '@/layouts/AppLayout';
-import { CAMPUS_SHORT_LABELS } from '@/lib/format';
-import type { CampusLocation, PublicEventCard, SelectOption, UnesaReferenceOptions } from '@/types/nesavent';
+import { CAMPUS_SHORT_LABELS, FACULTY_LABELS, groupFacultyOptions } from '@/lib/format';
+import type { CampusLocation, Faculty, PublicEventCard, SelectOption, UnesaReferenceOptions } from '@/types/nesavent';
 
 interface FiltersProp {
     q?: string | null;
@@ -149,7 +149,7 @@ export default function Index({
     if (faculty) {
         activeChips.push({
             key: 'faculty',
-            label: findOptionLabel(options.faculties, faculty),
+            label: FACULTY_LABELS[faculty as Faculty] ?? findOptionLabel(options.faculties, faculty),
             onClear: () => {
                 setFaculty('');
                 applyFilters({ faculty: '' });
@@ -362,10 +362,14 @@ export default function Index({
                                     }}
                                 >
                                     <option value="">Semua Fakultas</option>
-                                    {options.faculties.map((f) => (
-                                        <option key={f.value} value={f.value}>
-                                            {f.label}
-                                        </option>
+                                    {groupFacultyOptions(options.faculties).map((group) => (
+                                        <optgroup key={group.label} label={group.label}>
+                                            {group.items.map((f) => (
+                                                <option key={f.value} value={f.value}>
+                                                    {f.label}
+                                                </option>
+                                            ))}
+                                        </optgroup>
                                     ))}
                                 </Select>
                             </div>

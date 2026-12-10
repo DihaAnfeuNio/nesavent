@@ -8,6 +8,7 @@ import type {
     OrgType,
     OrganizerMemberRole,
     OrganizerStatus,
+    SelectOption,
     TicketStatus,
 } from '@/types/nesavent';
 
@@ -43,6 +44,44 @@ export const FACULTY_LABELS: Record<Faculty, string> = {
     PSDKU: 'PSDKU: Kampus 5 Magetan',
     LINTAS_FAKULTAS: 'Lintas Fakultas',
 };
+
+const FACULTY_CAMPUS_ORDER: ReadonlyArray<{ label: string; codes: ReadonlyArray<string> }> = [
+    { label: 'Kampus 1 Ketintang', codes: ['FT', 'FEB', 'FMIPA', 'FISIPOL', 'FH', 'FV'] },
+    { label: 'Kampus 2 Lidah Wetan', codes: ['FIP', 'FBS', 'FIKK', 'FPsi'] },
+    { label: 'Kampus 3 Moestopo', codes: ['FK', 'FKP'] },
+    { label: 'Kampus 5 Magetan', codes: ['PSDKU'] },
+    { label: 'Lintas Fakultas', codes: ['LINTAS_FAKULTAS'] },
+];
+
+export function groupFacultyOptions(faculties: SelectOption[]): Array<{ label: string; items: SelectOption[] }> {
+    const byValue = new Map(faculties.map((f) => [f.value, f]));
+    const used = new Set<string>();
+    const groups: Array<{ label: string; items: SelectOption[] }> = [];
+
+    for (const def of FACULTY_CAMPUS_ORDER) {
+        const items: SelectOption[] = [];
+        for (const code of def.codes) {
+            const match = byValue.get(code);
+            if (match) {
+                items.push({
+                    value: match.value,
+                    label: FACULTY_LABELS[match.value as Faculty] ?? match.label,
+                });
+                used.add(code);
+            }
+        }
+        if (items.length > 0) {
+            groups.push({ label: def.label, items });
+        }
+    }
+
+    const remaining = faculties.filter((f) => !used.has(f.value));
+    if (remaining.length > 0) {
+        groups.push({ label: 'Lainnya', items: remaining });
+    }
+
+    return groups;
+}
 
 export const CATEGORY_LABELS: Record<EventCategory, string> = {
     seminar_workshop: 'Seminar & Workshop',

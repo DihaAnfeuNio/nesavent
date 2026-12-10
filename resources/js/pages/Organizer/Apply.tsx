@@ -10,6 +10,7 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { OrganizerStatusBadge } from '@/components/unesa/CampusBadge';
 import { AppLayout } from '@/layouts/AppLayout';
+import { groupFacultyOptions } from '@/lib/format';
 import type { OrganizerFull, UnesaReferenceOptions } from '@/types/nesavent';
 
 export default function Apply({
@@ -189,10 +190,14 @@ export default function Apply({
                                             onChange={(e) => form.setData('faculty', e.target.value)}
                                         >
                                             <option value="">Lintas Universitas / Tidak Terikat Fakultas</option>
-                                            {options.faculties.map((opt) => (
-                                                <option key={opt.value} value={opt.value}>
-                                                    {opt.label}
-                                                </option>
+                                            {groupFacultyOptions(options.faculties).map((group) => (
+                                                <optgroup key={group.label} label={group.label}>
+                                                    {group.items.map((opt) => (
+                                                        <option key={opt.value} value={opt.value}>
+                                                            {opt.label}
+                                                        </option>
+                                                    ))}
+                                                </optgroup>
                                             ))}
                                         </Select>
                                         <FieldError message={form.errors.faculty} />

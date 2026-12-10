@@ -368,22 +368,38 @@ export default function Calendar({
                                           ? 'Gratis'
                                           : formatRupiah(ev.min_price_idr);
                                 return (
-                                    <Link
+                                    <article
                                         key={ev.id}
-                                        href={`/events/${ev.slug}`}
-                                        className="flex items-start justify-between gap-4 rounded-xl border border-border bg-card p-4 transition-all hover:border-primary/40 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                        className="group relative flex items-start justify-between gap-4 rounded-xl border border-border bg-card p-4 transition-all hover:border-primary/40 hover:shadow-sm"
                                     >
                                         <div className="min-w-0 flex-1">
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                <Badge variant="secondary" className="text-[11px]">
-                                                    {CATEGORY_LABELS[ev.category] ?? ev.category}
-                                                </Badge>
-                                                <span className="text-xs font-medium text-muted-foreground">
+                                            <div className="relative z-10 flex flex-wrap items-center gap-1.5">
+                                                <Link
+                                                    href={`/events?category=${ev.category}`}
+                                                    className="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                                >
+                                                    <Badge
+                                                        variant="secondary"
+                                                        className="text-[11px] transition-colors hover:bg-unesa-navy hover:text-white"
+                                                    >
+                                                        {CATEGORY_LABELS[ev.category] ?? ev.category}
+                                                    </Badge>
+                                                </Link>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => navigateCalendar(current_month, ev.campus_location)}
+                                                    className="cursor-pointer rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-unesa-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                                >
                                                     {CAMPUS_SHORT_LABELS[ev.campus_location] ?? ev.campus_location}
-                                                </span>
+                                                </button>
                                             </div>
-                                            <h3 className="mt-1.5 line-clamp-1 text-base font-bold text-foreground">
-                                                {ev.title}
+                                            <h3 className="mt-1.5 line-clamp-1 text-base font-bold text-foreground transition-colors group-hover:text-unesa-navy">
+                                                <Link
+                                                    href={`/events/${ev.slug}`}
+                                                    className="rounded-sm after:absolute after:inset-0 after:z-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+                                                >
+                                                    {ev.title}
+                                                </Link>
                                             </h3>
                                             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                                                 <span className="inline-flex items-center gap-1 tabular-nums">
@@ -399,7 +415,7 @@ export default function Calendar({
                                         <span className="shrink-0 rounded-md bg-muted px-2.5 py-1 text-xs font-bold text-unesa-navy tabular-nums">
                                             {priceLabel}
                                         </span>
-                                    </Link>
+                                    </article>
                                 );
                             })}
                         </div>

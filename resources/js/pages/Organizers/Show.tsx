@@ -73,17 +73,41 @@ export default function Show({
                                 </div>
                                 <div className="min-w-0 flex-1">
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <Badge variant="secondary">
-                                            {ORG_TYPE_LABELS[organizer.org_type] ?? organizer.org_type}
-                                        </Badge>
-                                        <Badge variant="outline">
-                                            <MapPin className="size-3" aria-hidden="true" />
-                                            {CAMPUS_LABELS[organizer.campus_location] ?? organizer.campus_location}
-                                        </Badge>
-                                        {organizer.faculty && (
-                                            <Badge variant="outline">
-                                                {FACULTY_LABELS[organizer.faculty] ?? organizer.faculty}
+                                        <Link
+                                            href={`/organizers?org_type=${organizer.org_type}`}
+                                            className="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                        >
+                                            <Badge
+                                                variant="secondary"
+                                                className="transition-colors hover:bg-unesa-navy hover:text-white"
+                                            >
+                                                {ORG_TYPE_LABELS[organizer.org_type] ?? organizer.org_type}
                                             </Badge>
+                                        </Link>
+                                        <Link
+                                            href={`/organizers?campus=${organizer.campus_location}`}
+                                            className="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                        >
+                                            <Badge
+                                                variant="outline"
+                                                className="transition-colors hover:border-primary/50 hover:bg-secondary hover:text-unesa-navy"
+                                            >
+                                                <MapPin className="size-3" aria-hidden="true" />
+                                                {CAMPUS_LABELS[organizer.campus_location] ?? organizer.campus_location}
+                                            </Badge>
+                                        </Link>
+                                        {organizer.faculty && (
+                                            <Link
+                                                href={`/organizers?faculty=${organizer.faculty}`}
+                                                className="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                            >
+                                                <Badge
+                                                    variant="outline"
+                                                    className="transition-colors hover:border-primary/50 hover:bg-secondary hover:text-unesa-navy"
+                                                >
+                                                    {FACULTY_LABELS[organizer.faculty] ?? organizer.faculty}
+                                                </Badge>
+                                            </Link>
                                         )}
                                         {is_suspended ? (
                                             <Badge variant="destructive">Ditangguhkan</Badge>
