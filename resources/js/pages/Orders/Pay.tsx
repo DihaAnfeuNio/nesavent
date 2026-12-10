@@ -51,6 +51,14 @@ export default function Pay({
     const effectiveExpired = is_expired || remainingSec === 0 || order.status === 'expired';
     const canAct = order.status === 'pending' && !effectiveExpired;
 
+    useEffect(() => {
+        if (is_simulation || !canAct) return;
+        const poll = setInterval(() => {
+            router.reload({ only: ['order', 'is_expired'] });
+        }, 4000);
+        return () => clearInterval(poll);
+    }, [is_simulation, canAct]);
+
     const handleSimulatePay = () => {
         setProcessing(true);
         router.post(
@@ -90,7 +98,7 @@ export default function Pay({
                     />
                 </div>
 
-                {is_simulation && (
+                {is_simulation ? (
                     <Alert variant="info">
                         <QrCode />
                         <div className="flex flex-col gap-1">
@@ -99,6 +107,30 @@ export default function Pay({
                                 Pembayaran ini menggunakan simulator QRIS lokal Nesavent tanpa memotong saldo nyata.
                                 Gunakan tombol <strong>Simulasikan Pembayaran Berhasil</strong> untuk menerbitkan
                                 e-tiket.
+                            </AlertDescription>
+                        </div>
+                    </Alert>
+                ) : canAct ? (
+                    <Alert variant="info">
+                        <QrCode />
+                        <div className="flex flex-col gap-1">
+                            <AlertTitle>Pembayaran QRIS Aktif</AlertTitle>
+                            <AlertDescription>
+                                Buka aplikasi e-wallet atau m-banking yang mendukung QRIS, pindai kode di bawah ini, dan
+                                selesaikan pembayaran sesuai nominal. Status pesanan diperbarui otomatis setelah
+                                pembayaran terkonfirmasi.
+                            </AlertDescription>
+                        </div>
+                    </Alert>
+                ) : null}
+
+                {order.status === 'paid' && (
+                    <Alert variant="success">
+                        <CheckCircle2 />
+                        <div className="flex flex-col gap-1">
+                            <AlertTitle>Pembayaran Berhasil Dikonfirmasi</AlertTitle>
+                            <AlertDescription>
+                                E-tiket Anda sudah diterbitkan dan siap digunakan di halaman Tiket Saya.
                             </AlertDescription>
                         </div>
                     </Alert>
@@ -158,16 +190,23 @@ export default function Pay({
 
                             {canAct ? (
                                 <div className="flex w-full flex-col gap-2.5 pt-2">
-                                    <Button
-                                        variant="gold"
-                                        size="lg"
-                                        disabled={processing}
-                                        onClick={handleSimulatePay}
-                                        className="w-full"
-                                    >
-                                        <CheckCircle2 data-icon="inline-start" />
-                                        {processing ? 'Memproses...' : 'Simulasikan Pembayaran Berhasil'}
-                                    </Button>
+                                    {is_simulation ? (
+                                        <Button
+                                            variant="gold"
+                                            size="lg"
+                                            disabled={processing}
+                                            onClick={handleSimulatePay}
+                                            className="w-full"
+                                        >
+                                            <CheckCircle2 data-icon="inline-start" />
+                                            {processing ? 'Memproses...' : 'Simulasikan Pembayaran Berhasil'}
+                                        </Button>
+                                    ) : (
+                                        <p className="rounded-lg border border-border bg-muted/50 px-3 py-2.5 text-center text-xs text-muted-foreground">
+                                            Menunggu konfirmasi pembayaran QRIS otomatis. Jangan tutup halaman ini
+                                            hingga status berubah menjadi Lunas.
+                                        </p>
+                                    )}
                                     <Button
                                         variant="outline"
                                         disabled={processing}

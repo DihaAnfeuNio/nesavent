@@ -11,3 +11,38 @@ pub struct UnesaConfig {
     #[env("UNESA_REQUIRE_VERIFIED_EMAIL", default = false)]
     pub require_verified_email: bool,
 }
+
+#[derive(Clone, Section)]
+pub struct PaymentConfig {
+    #[env("PAYMENT_PROVIDER", default = "simulated_qris")]
+    pub provider: String,
+    #[env("MIDTRANS_SERVER_KEY")]
+    pub midtrans_server_key: Option<String>,
+    #[env("MIDTRANS_IS_PRODUCTION", default = false)]
+    pub midtrans_is_production: bool,
+    #[env("XENDIT_CALLBACK_TOKEN")]
+    pub xendit_callback_token: Option<String>,
+    #[env("XENDIT_SECRET_KEY")]
+    pub xendit_secret_key: Option<String>,
+}
+
+impl std::fmt::Debug for PaymentConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PaymentConfig")
+            .field("provider", &self.provider)
+            .field(
+                "midtrans_server_key",
+                &self.midtrans_server_key.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("midtrans_is_production", &self.midtrans_is_production)
+            .field(
+                "xendit_callback_token",
+                &self.xendit_callback_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field(
+                "xendit_secret_key",
+                &self.xendit_secret_key.as_ref().map(|_| "[REDACTED]"),
+            )
+            .finish()
+    }
+}

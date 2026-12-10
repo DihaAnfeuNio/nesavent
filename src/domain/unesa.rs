@@ -268,11 +268,15 @@ impl_domain_enum!(TicketStatus {
 #[serde(rename_all = "snake_case")]
 pub enum PaymentMethod {
     SimulatedQris,
+    MidtransQris,
+    XenditQris,
     Free,
 }
 
 impl_domain_enum!(PaymentMethod {
     SimulatedQris => ("simulated_qris", "Simulasi QRIS"),
+    MidtransQris => ("midtrans_qris", "Midtrans QRIS"),
+    XenditQris => ("xendit_qris", "Xendit QRIS"),
     Free => ("free", "Tiket Gratis"),
 });
 

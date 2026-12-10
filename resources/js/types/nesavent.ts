@@ -32,7 +32,7 @@ export type OrganizerMemberRole = 'owner' | 'manager' | 'scanner_staff';
 export type EventStatus = 'draft' | 'published' | 'closed' | 'cancelled';
 export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled';
 export type TicketStatus = 'valid' | 'cancelled';
-export type PaymentMethod = 'simulated_qris' | 'free';
+export type PaymentMethod = 'simulated_qris' | 'midtrans_qris' | 'xendit_qris' | 'free';
 export type PromoDiscountType = 'fixed_idr' | 'percent';
 
 export interface SelectOption {

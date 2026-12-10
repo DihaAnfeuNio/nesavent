@@ -7,7 +7,7 @@ use crate::services::ordering::{
     OrderError, ReserveTicketsParams, cancel_pending_order, confirm_simulated_payment, release_all_expired_orders,
     reserve_tickets,
 };
-use crate::services::payment::{PaymentProvider, SimulatedQrisProvider};
+use crate::services::payment::{PaymentProvider, active_provider};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -94,10 +94,13 @@ pub async fn store(
         inertia::flash("toast", msg)?;
         Ok(Redirect::to("/tickets"))
     } else {
-        inertia::flash(
-            "toast",
-            "Tiket berhasil ditahan selama 15 menit. Selesaikan pembayaran QRIS simulasi sebelum waktu habis.",
-        )?;
+        let is_simulation = active_provider().is_simulation();
+        let toast_msg = if is_simulation {
+            "Tiket berhasil ditahan selama 15 menit. Selesaikan pembayaran QRIS simulasi sebelum waktu habis."
+        } else {
+            "Tiket berhasil ditahan selama 15 menit. Pindai kode QRIS sebelum waktu habis untuk menerbitkan e-tiket."
+        };
+        inertia::flash("toast", toast_msg)?;
         Ok(Redirect::to(format!("/orders/{}/pay", order.order_code)))
     }
 }
@@ -116,11 +119,13 @@ pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order
     let event: &Event = &order.event;
     let tier: &TicketTier = &order.ticket_tier;
 
+    let provider = active_provider();
+    let is_simulation = provider.is_simulation();
     let reference = order
         .payment_reference
         .clone()
-        .unwrap_or_else(|| SimulatedQrisProvider.create_qris_reference(&order.order_code, order.total_idr));
-    let qris_payload = SimulatedQrisProvider.build_qris_payload(&order.order_code, &reference, order.total_idr);
+        .unwrap_or_else(|| provider.create_qris_reference(&order.order_code, order.total_idr));
+    let qris_payload = provider.build_qris_payload(&order.order_code, &reference, order.total_idr);
     let is_expired =
         order.status == OrderStatus::Expired || (order.status == OrderStatus::Pending && order.expires_at <= now);
     let attendees = order.attendees().unwrap_or_default();
@@ -134,7 +139,7 @@ pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order
             attendees,
             qris_payload,
             is_expired,
-            is_simulation => true,
+            is_simulation,
         },
     ))
 }
@@ -142,6 +147,9 @@ pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order
 /// Simulates instant QRIS settlement (`POST /orders/{order}/pay/simulate`).
 pub async fn simulate_pay(Authenticated(user): Authenticated<User>, order: Order) -> laravel::Result<Redirect> {
     laravel::abort_unless(order.user_id == user.id, 403)?;
+    if !active_provider().is_simulation() {
+        laravel::abort!(403, "Simulasi pembayaran hanya tersedia pada mode simulator lokal.");
+    }
 
     if let Err(err) = confirm_simulated_payment(order.id, user.id, laravel::now().timestamp()).await {
         handle_order_error(err)?;
