@@ -77,6 +77,7 @@ export function DashboardLayout({
                                 <Link
                                     key={item.href}
                                     href={item.href}
+                                    aria-current={item.active ? 'page' : undefined}
                                     className={cn(
                                         'inline-flex h-11 items-center gap-2 rounded-lg border px-3.5 text-sm font-semibold transition-colors',
                                         item.active

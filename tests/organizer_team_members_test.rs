@@ -288,6 +288,93 @@ async fn organizer_team_owner_can_invite_update_role_and_remove_members_with_gua
     assert!(actions.contains(&"organizer_team.role_update".to_string()));
     assert!(actions.contains(&"organizer_team.remove".to_string()));
 
+    // Suspended organizer owner gets read-only GET /organizer/team (200) and 403 on mutations
+    let manager_member = OrganizerMember::query()
+        .filter(OrganizerMember::organizer_id.eq(org.id) & OrganizerMember::user_id.eq(manager_user.id))
+        .first()
+        .await?
+        .expect("manager member row must exist");
+
+    let mut org_susp = org.clone();
+    update!(org_susp {
+        status: OrganizerStatus::Suspended,
+    })
+    .await?;
+
+    app.get("/organizer/team")
+        .acting_as(&owner)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("is_suspended", true);
+    app.post("/organizer/team")
+        .acting_as(&owner)
+        .json(json!({ "email": staff_user.email, "role": "scanner_staff" }))
+        .await
+        .assert_forbidden();
+    app.patch(format!("/organizer/team/{}", manager_member.id))
+        .acting_as(&owner)
+        .json(json!({ "role": "scanner_staff" }))
+        .await
+        .assert_forbidden();
+    app.delete(format!("/organizer/team/{}", manager_member.id))
+        .acting_as(&owner)
+        .await
+        .assert_forbidden();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn organizer_team_pending_owner_who_is_approved_scanner_keeps_approved_checkin_access(
+    app: Application,
+) -> laravel::Result<()> {
+    let approved_owner = User::factory().unesa_student().create().await?;
+    let approved_org = Organizer::factory()
+        .for_(Organizer::user, &approved_owner)
+        .approved()
+        .create()
+        .await?;
+    let event = Event::factory()
+        .for_(Event::organizer, &approved_org)
+        .published()
+        .create()
+        .await?;
+
+    let multi_user = User::factory().unesa_student().create().await?;
+    let _pending_own_org = Organizer::factory().for_(Organizer::user, &multi_user).create().await?;
+
+    app.post("/organizer/team")
+        .acting_as(&approved_owner)
+        .json(json!({
+            "email": multi_user.email,
+            "role": "scanner_staff",
+        }))
+        .await
+        .assert_redirect_to("/organizer/team");
+
+    // Approved scanner membership takes precedence over pending own application
+    app.get("/")
+        .acting_as(&multi_user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .scope("auth.organizer", |o| {
+            o.equals("id", approved_org.id)
+                .equals("status", "approved")
+                .equals("member_role", "scanner_staff")
+                .etc()
+        });
+
+    app.get(format!("/organizer/events/{}/check-in", event.slug))
+        .acting_as(&multi_user)
+        .await
+        .assert_ok();
+    app.get("/organizer/events/create")
+        .acting_as(&multi_user)
+        .await
+        .assert_forbidden();
+
     Ok(())
 }
 

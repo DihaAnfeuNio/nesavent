@@ -27,11 +27,7 @@ fn domain_and_schema_nim_and_unesa_eligibility_validators_work() {
     assert!(!is_unesa_eligible("budi@fakeunesa.ac.id", None, None));
     assert!(is_unesa_eligible("budi@gmail.com", Some("23051204001"), Some("FT")));
     assert!(is_unesa_eligible("budi@gmail.com", Some("23051204001"), Some("FPsi")));
-    assert!(is_unesa_eligible(
-        "budi@gmail.com",
-        Some("23051204001"),
-        Some("PSDKU")
-    ));
+    assert!(is_unesa_eligible("budi@gmail.com", Some("23051204001"), Some("PSDKU")));
     assert!(is_unesa_eligible(
         "budi@gmail.com",
         Some("23051204001"),

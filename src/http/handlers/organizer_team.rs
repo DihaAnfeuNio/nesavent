@@ -4,7 +4,7 @@ use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 
-use crate::domain::unesa::{OrganizerMemberRole, SelectOption};
+use crate::domain::unesa::{OrganizerMemberRole, OrganizerStatus, SelectOption};
 use crate::models::{Organizer, OrganizerMember, User};
 use crate::policies::{
     can_manage_organizer_team_with_role, can_view_organizer_team_with_role, ensure_owner_membership,
@@ -82,7 +82,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         .get()
         .await?;
 
-    let is_suspended = organizer.status == crate::domain::unesa::OrganizerStatus::Suspended;
+    let is_suspended = organizer.status == OrganizerStatus::Suspended;
 
     Ok(inertia::render(
         "Organizer/Team",
@@ -101,6 +101,7 @@ pub async fn store(
     input: ValidRequest<InviteTeamMemberInput>,
 ) -> laravel::Result<Redirect> {
     let organizer = require_owner_for_mutation(&user).await?;
+    ensure_owner_membership(&organizer).await?;
     let (form, request) = input.into_parts();
 
     if form.role == OrganizerMemberRole::Owner {

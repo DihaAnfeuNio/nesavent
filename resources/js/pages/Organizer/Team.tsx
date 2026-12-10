@@ -326,25 +326,27 @@ export default function Team({
                                                     return (
                                                         <TableRow key={member.id}>
                                                             <TableCell>
-                                                                <div className="flex flex-col gap-0.5">
-                                                                    <span className="font-bold text-foreground">
-                                                                        {member.user.name}
-                                                                    </span>
-                                                                    <span className="text-xs text-muted-foreground">
-                                                                        {member.user.email}
-                                                                    </span>
-                                                                    {member.user.nim && (
-                                                                        <span className="font-mono text-[11px] text-muted-foreground">
-                                                                            NIM: {member.user.nim}
+                                                                <div className="min-w-0 max-w-56">
+                                                                    <div className="flex flex-col gap-0.5">
+                                                                        <span className="truncate font-bold text-foreground">
+                                                                            {member.user.name}
                                                                         </span>
-                                                                    )}
+                                                                        <span className="truncate text-xs text-muted-foreground">
+                                                                            {member.user.email}
+                                                                        </span>
+                                                                        {member.user.nim && (
+                                                                            <span className="font-mono text-[11px] text-muted-foreground">
+                                                                                NIM: {member.user.nim}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
                                                                 </div>
                                                             </TableCell>
                                                             <TableCell>
                                                                 {isOwner || is_suspended ? (
                                                                     <OrganizerMemberRoleBadge role={member.role} />
                                                                 ) : (
-                                                                    <div className="min-w-44">
+                                                                    <div className="min-w-40">
                                                                         <label
                                                                             htmlFor={`role-${member.id}`}
                                                                             className="sr-only"
@@ -380,8 +382,7 @@ export default function Team({
                                                                     !is_suspended && (
                                                                         <Button
                                                                             variant="outline"
-                                                                            size="sm"
-                                                                            className="h-11 text-destructive hover:text-destructive sm:h-10"
+                                                                            className="h-11 text-destructive hover:text-destructive"
                                                                             disabled={isBusy}
                                                                             onClick={() => setRemoveTarget(member)}
                                                                         >
@@ -407,7 +408,10 @@ export default function Team({
                 </div>
             </div>
 
-            <Dialog open={removeTarget !== null} onOpenChange={(open) => !open && setRemoveTarget(null)}>
+            <Dialog
+                open={removeTarget !== null}
+                onOpenChange={(open) => !open && busyMemberId === null && setRemoveTarget(null)}
+            >
                 <DialogHeader>
                     <DialogTitle>Hapus Anggota dari Tim Panitia</DialogTitle>
                     <DialogDescription>

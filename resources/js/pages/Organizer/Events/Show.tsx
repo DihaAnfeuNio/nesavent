@@ -252,7 +252,9 @@ export default function Show({
                                 {tiers.length === 0 ? (
                                     <TableRow>
                                         <TableCell colSpan={6} className="text-center text-muted-foreground">
-                                            Belum ada tier tiket. Tambahkan tier di bawah sebelum mempublikasikan event.
+                                            {canManageEvents
+                                                ? 'Belum ada tier tiket. Tambahkan tier di bawah sebelum mempublikasikan event.'
+                                                : 'Belum ada tier tiket untuk event ini.'}
                                         </TableCell>
                                     </TableRow>
                                 ) : (
