@@ -1,6 +1,6 @@
 use laravel::db::sqlx;
 use laravel::errors::Status;
-use laravel::time::Timestamp;
+use laravel::time::{Dates, Timestamp, ToSpan};
 use serde::Serialize;
 
 use crate::events::TicketCheckedIn;
@@ -114,11 +114,7 @@ pub async fn verify_and_check_in_with_scanned_at(
 ) -> Result<CheckInOutcome, CheckInError> {
     let key = app_key.to_vec();
     let now_str = format_sqlite_timestamp(now);
-    let effective_checked_in_ts = match scanned_at {
-        Some(ts) if ts < now => ts,
-        _ => now,
-    };
-    let checked_in_str = format_sqlite_timestamp(effective_checked_in_ts);
+    let thirty_days_ago = now.minus(30.days());
 
     let (outcome, broadcast_stats) =
         with_immediate_tx::<(CheckInOutcome, Option<(i64, i64)>), CheckInError, _>(move |conn| {
@@ -185,10 +181,20 @@ pub async fn verify_and_check_in_with_scanned_at(
                     }
                 };
 
-                type TicketRow = (i64, i64, String, String, Option<String>, String, Option<String>, String);
+                type TicketRow = (
+                    i64,
+                    i64,
+                    String,
+                    String,
+                    Option<String>,
+                    String,
+                    Option<String>,
+                    String,
+                    String,
+                );
                 let row: Option<TicketRow> = sqlx::query_as(
                     "SELECT t.id, t.event_id, t.ticket_code, t.attendee_name, t.attendee_nim, \
-                            t.status, t.checked_in_at, tt.name \
+                            t.status, t.checked_in_at, t.created_at, tt.name \
                      FROM tickets t INNER JOIN ticket_tiers tt ON tt.id = t.ticket_tier_id \
                      WHERE UPPER(t.ticket_code) = UPPER(?)",
                 )
@@ -205,6 +211,7 @@ pub async fn verify_and_check_in_with_scanned_at(
                     attendee_nim,
                     status,
                     existing_ts,
+                    created_at_raw,
                     tier_name,
                 )) = row
                 else {
@@ -239,6 +246,16 @@ pub async fn verify_and_check_in_with_scanned_at(
                         None,
                     ));
                 }
+
+                let min_allowed = match created_at_raw.parse::<Timestamp>() {
+                    Ok(created_ts) => created_ts.max(thirty_days_ago).min(now),
+                    Err(_) => thirty_days_ago,
+                };
+                let effective_checked_in_ts = match scanned_at {
+                    Some(ts) => ts.clamp(min_allowed, now),
+                    None => now,
+                };
+                let checked_in_str = format_sqlite_timestamp(effective_checked_in_ts);
 
                 let update_res = sqlx::query(
                     "UPDATE tickets SET checked_in_at = ?, checked_in_by = ?, updated_at = ? \

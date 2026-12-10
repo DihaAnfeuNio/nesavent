@@ -102,6 +102,7 @@ export default function CheckIn({
             if (data && data.event_id === event.id && Array.isArray(data.tickets)) {
                 saveOfflineSnapshot(data);
                 setSnapshot(data);
+                setIsOnline(true);
             }
         } catch {
             // Keep previously cached snapshot intact when offline.
@@ -172,6 +173,11 @@ export default function CheckIn({
                         }),
                     });
 
+                    if (res.status === 429) {
+                        setSyncNotice('Terlalu banyak permintaan sinkronisasi. Tunggu sebentar lalu coba lagi.');
+                        break;
+                    }
+
                     const isJson = res.headers.get('content-type')?.includes('application/json') ?? false;
                     if (!isJson || res.status === 419 || res.status >= 500) {
                         setSyncNotice(
@@ -182,12 +188,41 @@ export default function CheckIn({
                         break;
                     }
 
-                    const data = (await res.json()) as CheckInScanResponse & { message?: string };
+                    const data = (await res.json()) as CheckInScanResponse & {
+                        message?: string;
+                        errors?: Record<string, string | string[]>;
+                    };
+
+                    if (res.status === 422) {
+                        const firstError = data.errors
+                            ? Object.values(data.errors)
+                                  .flat()
+                                  .find((msg) => typeof msg === 'string' && msg.trim())
+                            : undefined;
+                        collectedResults.push({
+                            id: item.id,
+                            masked_code: item.masked_code,
+                            attendee_name: item.attendee_name,
+                            outcome: 'invalid_signature',
+                            message:
+                                firstError ??
+                                data.message ??
+                                'Data pindaian offline tidak valid dan dilewati dari antrean.',
+                            scanned_at: item.scanned_at,
+                        });
+                        workingQueue = workingQueue.filter((queued) => queued.id !== item.id);
+                        savePendingCheckInQueue(event.id, workingQueue);
+                        setPendingQueue(workingQueue);
+                        setIsOnline(true);
+                        continue;
+                    }
+
                     if (!res.ok) {
                         setSyncNotice(data.message ?? 'Sinkronisasi antrean ditolak server. Periksa izin akun.');
                         break;
                     }
 
+                    setIsOnline(true);
                     syncedAny = true;
                     latestStats = data.stats;
                     collectedResults.push({
@@ -368,6 +403,7 @@ export default function CheckIn({
                 return;
             }
 
+            setIsOnline(true);
             setScanResult(data);
             setStats(data.stats);
             router.reload({ only: ['attendees', 'stats'] });
@@ -439,7 +475,7 @@ export default function CheckIn({
                         <Button
                             variant="outline"
                             size="sm"
-                            disabled={!isOnline || syncingSnapshot}
+                            disabled={syncingSnapshot}
                             onClick={() => void refreshOfflineSnapshot()}
                         >
                             <RefreshCw className="size-4" aria-hidden="true" />
@@ -449,7 +485,7 @@ export default function CheckIn({
                             <Button
                                 variant="gold"
                                 size="sm"
-                                disabled={!isOnline || isSyncingQueue}
+                                disabled={isSyncingQueue}
                                 onClick={() => void syncPendingQueue()}
                             >
                                 <RefreshCw className="size-4" aria-hidden="true" />

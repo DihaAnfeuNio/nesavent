@@ -206,6 +206,7 @@ fn invalid_timestamp_field(field: &str, message: &str) -> laravel::Result<()> {
     match field {
         "sales_start_at" => laravel::validation::invalid!(sales_start_at => message),
         "sales_end_at" => laravel::validation::invalid!(sales_end_at => message),
+        "scanned_at" => laravel::validation::invalid!(scanned_at => message),
         _ => laravel::validation::invalid!(expires_at => message),
     }
 }

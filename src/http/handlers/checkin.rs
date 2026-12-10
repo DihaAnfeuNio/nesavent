@@ -76,10 +76,12 @@ fn hash_ticket_code(ticket_code: &str) -> String {
 
 fn mask_ticket_code(ticket_code: &str) -> String {
     let trimmed = ticket_code.trim();
-    if trimmed.len() <= 4 {
+    if trimmed.chars().count() <= 4 {
         return "****".to_string();
     }
-    let tail = &trimmed[trimmed.len() - 4..];
+    let mut tail_chars: Vec<char> = trimmed.chars().rev().take(4).collect();
+    tail_chars.reverse();
+    let tail: String = tail_chars.into_iter().collect();
     format!("***{tail}")
 }
 

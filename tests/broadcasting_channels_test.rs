@@ -330,6 +330,14 @@ async fn offline_snapshot_and_sync_replay_protect_hashes_and_preserve_earliest_t
         .state(|t, _| t.attendee_name("Offline Tester"))
         .create()
         .await?;
+    let clamped_ticket = Ticket::factory()
+        .for_(Ticket::order, &order)
+        .for_(Ticket::event, &event)
+        .for_(Ticket::ticket_tier, &tier)
+        .for_(Ticket::user, &buyer)
+        .state(|t, _| t.attendee_name("Epoch Skew Tester"))
+        .create()
+        .await?;
     let cancelled_ticket = Ticket::factory()
         .for_(Ticket::order, &order)
         .for_(Ticket::event, &event)
@@ -365,7 +373,7 @@ async fn offline_snapshot_and_sync_replay_protect_hashes_and_preserve_earliest_t
     assert_eq!(snapshot["event_id"], event.id);
     assert!(snapshot["generated_at"].as_str().is_some());
     let tickets = snapshot["tickets"].as_array().expect("tickets array");
-    assert_eq!(tickets.len(), 2);
+    assert_eq!(tickets.len(), 3);
 
     let expected_valid_hash = sha256_upper_hex(&valid_ticket.ticket_code);
     let expected_cancelled_hash = sha256_upper_hex(&cancelled_ticket.ticket_code);
@@ -431,6 +439,48 @@ async fn offline_snapshot_and_sync_replay_protect_hashes_and_preserve_earliest_t
         .assert_ok()
         .json();
     assert_eq!(replay_cancelled["outcome"], "ticket_cancelled");
+
+    // Malformed scanned_at returns 422 with validation error under `scanned_at`
+    let bad_ts_resp = app
+        .post(format!("/organizer/events/{}/check-in", event.slug))
+        .acting_as(&scanner)
+        .json(json!({
+            "ticket_code": clamped_ticket.ticket_code,
+            "scanned_at": "not-a-timestamp",
+        }))
+        .await;
+    bad_ts_resp.assert_unprocessable();
+    let bad_ts_json = bad_ts_resp.json();
+    assert!(
+        bad_ts_json["errors"]["scanned_at"].is_string() || bad_ts_json["errors"]["scanned_at"].is_array(),
+        "expected validation error keyed under `scanned_at`, got: {bad_ts_json}"
+    );
+
+    // Far-past scanned_at (1970 epoch) clamps safely to >= ticket.created_at
+    let epoch_resp = app
+        .post(format!("/organizer/events/{}/check-in", event.slug))
+        .acting_as(&scanner)
+        .json(json!({
+            "ticket_code": clamped_ticket.ticket_code,
+            "scanned_at": "1970-01-01T00:00:00Z",
+        }))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(epoch_resp["outcome"], "checked_in");
+    let clamped_ts_str = epoch_resp["ticket"]["checked_in_at"]
+        .as_str()
+        .expect("clamped checked_in_at");
+    assert!(
+        !clamped_ts_str.starts_with("1970"),
+        "far-past scanned_at must not be persisted verbatim: {clamped_ts_str}"
+    );
+    let clamped_ts: laravel::time::Timestamp = clamped_ts_str.parse().expect("valid timestamp");
+    assert!(
+        clamped_ts >= clamped_ticket.created_at,
+        "clamped checked_in_at ({clamped_ts}) must be >= ticket.created_at ({})",
+        clamped_ticket.created_at
+    );
 
     Ok(())
 }

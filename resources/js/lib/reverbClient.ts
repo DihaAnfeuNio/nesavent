@@ -32,7 +32,8 @@ function readReverbConfig(): ReverbConfig | null {
     }
 
     const host = String(import.meta.env.VITE_REVERB_HOST ?? '').trim() || window.location.hostname || 'localhost';
-    const scheme = (String(import.meta.env.VITE_REVERB_SCHEME ?? '').trim() || 'http').toLowerCase();
+    const fallbackScheme = window.location.protocol === 'https:' ? 'https' : 'http';
+    const scheme = (String(import.meta.env.VITE_REVERB_SCHEME ?? '').trim() || fallbackScheme).toLowerCase();
     const rawPort = String(import.meta.env.VITE_REVERB_PORT ?? '').trim();
     const port = rawPort || (scheme === 'https' || scheme === 'wss' ? '443' : '8080');
     const wsScheme = scheme === 'https' || scheme === 'wss' ? 'wss' : 'ws';
