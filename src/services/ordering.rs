@@ -10,9 +10,9 @@ use crate::domain::unesa::{
     AudienceType, EventStatus, OrderStatus, OrganizerStatus, PromoDiscountType, is_unesa_eligible_with_verification,
     is_valid_nim,
 };
-use crate::events::OrderPaid;
+use crate::events::{OrderPaid, TierQuotaUpdated};
 use crate::jobs::NotifyWaitlistJob;
-use crate::models::{Order, OrderAttendee};
+use crate::models::{Order, OrderAttendee, TicketTier};
 use crate::services::payment::{PaymentProvider, active_provider};
 use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
 use crate::services::ticket_crypto::generate_ticket_code;
@@ -132,6 +132,28 @@ async fn dispatch_waitlist_notifications(released_tiers: Vec<(i64, i64)>) {
         .await
         {
             laravel::report(err);
+        }
+    }
+}
+
+async fn dispatch_tier_quota_updates(tiers: impl IntoIterator<Item = (i64, i64)>) {
+    let unique: BTreeSet<(i64, i64)> = tiers.into_iter().collect();
+    for (event_id, tier_id) in unique {
+        match TicketTier::find(tier_id).await {
+            Ok(Some(tier)) => {
+                if let Err(err) = (TierQuotaUpdated {
+                    event_id,
+                    tier_id,
+                    available_quota: tier.available_quota(),
+                })
+                .dispatch()
+                .await
+                {
+                    laravel::report(err);
+                }
+            }
+            Ok(None) => {}
+            Err(err) => laravel::report(err),
         }
     }
 }
@@ -304,7 +326,8 @@ pub async fn release_single_expired_order(order_id: i64, now: Timestamp) -> Resu
 
     let released_count = released_tiers.len() as u64;
     if released_count > 0 {
-        dispatch_waitlist_notifications(released_tiers).await;
+        dispatch_waitlist_notifications(released_tiers.clone()).await;
+        dispatch_tier_quota_updates(released_tiers).await;
     }
 
     Ok(released_count)
@@ -321,7 +344,8 @@ pub async fn release_all_expired_orders(now: Timestamp) -> Result<u64, OrderErro
 
     let released_count = released_tiers.len() as u64;
     if released_count > 0 {
-        dispatch_waitlist_notifications(released_tiers).await;
+        dispatch_waitlist_notifications(released_tiers.clone()).await;
+        dispatch_tier_quota_updates(released_tiers).await;
     }
 
     Ok(released_count)
@@ -670,9 +694,12 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
     })
     .await?;
 
+    let mut quota_changed_tiers = released_tiers.clone();
+    quota_changed_tiers.push((event_id, ticket_tier_id));
     if !released_tiers.is_empty() {
         dispatch_waitlist_notifications(released_tiers).await;
     }
+    dispatch_tier_quota_updates(quota_changed_tiers).await;
 
     let order = Order::find_or_fail(order_id).await.map_err(OrderError::from)?;
     if order.status == OrderStatus::Paid {
@@ -883,6 +910,7 @@ pub async fn cancel_pending_order(order_id: i64, actor_user_id: i64, now: Timest
 
     if let Some((event_id, ticket_tier_id)) = released_tier {
         dispatch_waitlist_notifications(vec![(event_id, ticket_tier_id)]).await;
+        dispatch_tier_quota_updates([(event_id, ticket_tier_id)]).await;
         let _ = workflow::resume(hold_token(order_id), OrderHoldResolution::Cancelled).await;
     }
 
@@ -939,222 +967,248 @@ pub async fn settle_order_from_webhook(
     let amount_idr = params.amount_idr;
     let payload_json = params.payload_json;
 
-    let outcome = with_immediate_tx::<WebhookSettlementOutcome, WebhookSettlementError, _>(move |conn| {
-        Box::pin(async move {
-            let webhook_insert = sqlx::query(
-                "INSERT INTO payment_webhook_events \
-                 (provider, external_event_id, order_code, payload_json, processed_at, created_at, updated_at) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?) \
-                 ON CONFLICT (provider, external_event_id) DO NOTHING",
-            )
-            .bind(provider)
-            .bind(&external_event_id)
-            .bind(&order_code)
-            .bind(&payload_json)
-            .bind(&now_str)
-            .bind(&now_str)
-            .bind(&now_str)
-            .execute(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
-
-            if webhook_insert.rows_affected() == 0 {
-                return Ok(WebhookSettlementOutcome::AlreadyProcessed { order_code });
-            }
-
-            type WebhookOrderLookup = (
-                i64,
-                i64,
-                i64,
-                i64,
-                i64,
-                i64,
-                String,
-                Option<i64>,
-                String,
-                String,
-                String,
-            );
-            let row: Option<WebhookOrderLookup> = sqlx::query_as(
-                "SELECT o.id, o.user_id, o.event_id, o.ticket_tier_id, o.quantity, o.total_idr, \
-                        o.status, o.promo_code_id, o.attendees_json, \
-                        e.status, org.status \
-                 FROM orders o \
-                 INNER JOIN events e ON e.id = o.event_id \
-                 INNER JOIN organizers org ON org.id = e.organizer_id \
-                 WHERE o.order_code = ?",
-            )
-            .bind(&order_code)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
-
-            let Some((
-                order_id,
-                user_id,
-                event_id,
-                tier_id,
-                quantity,
-                total_idr,
-                order_status,
-                promo_code_id,
-                attendees_json,
-                event_status,
-                organizer_status,
-            )) = row
-            else {
-                return Err(WebhookSettlementError::NotFound("Pesanan tidak ditemukan.".into()));
-            };
-
-            if total_idr != amount_idr {
-                return Err(WebhookSettlementError::AmountMismatch(
-                    "Nominal pembayaran tidak sesuai dengan total pesanan.".into(),
-                ));
-            }
-
-            if order_status == OrderStatus::Paid.as_str() {
-                return Ok(WebhookSettlementOutcome::AlreadyPaid { order_code });
-            }
-
-            if order_status == OrderStatus::Cancelled.as_str() {
-                return Ok(WebhookSettlementOutcome::Rejected {
-                    order_code,
-                    reason: "order_cancelled",
-                });
-            }
-
-            if !matches!(event_status.as_str(), "published" | "closed")
-                || organizer_status != OrganizerStatus::Approved.as_str()
-            {
-                return Ok(WebhookSettlementOutcome::Rejected {
-                    order_code,
-                    reason: "event_or_organizer_unavailable",
-                });
-            }
-
-            if order_status == OrderStatus::Pending.as_str() {
-                let paid_update = sqlx::query(
-                    "UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? \
-                     WHERE id = ? AND status = 'pending'",
+    let (outcome, quota_changed_tier) =
+        with_immediate_tx::<(WebhookSettlementOutcome, Option<(i64, i64)>), WebhookSettlementError, _>(move |conn| {
+            Box::pin(async move {
+                let webhook_insert = sqlx::query(
+                    "INSERT INTO payment_webhook_events \
+                     (provider, external_event_id, order_code, payload_json, processed_at, created_at, updated_at) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?) \
+                     ON CONFLICT (provider, external_event_id) DO NOTHING",
                 )
+                .bind(provider)
+                .bind(&external_event_id)
+                .bind(&order_code)
+                .bind(&payload_json)
                 .bind(&now_str)
                 .bind(&now_str)
-                .bind(order_id)
+                .bind(&now_str)
                 .execute(&mut *conn)
                 .await
                 .map_err(laravel::Error::from)?;
 
-                if paid_update.rows_affected() != 1 {
-                    return Err(WebhookSettlementError::Internal(
-                        "Status pesanan berubah saat memproses webhook.".into(),
+                if webhook_insert.rows_affected() == 0 {
+                    return Ok((WebhookSettlementOutcome::AlreadyProcessed { order_code }, None));
+                }
+
+                type WebhookOrderLookup = (
+                    i64,
+                    i64,
+                    i64,
+                    i64,
+                    i64,
+                    i64,
+                    String,
+                    Option<i64>,
+                    String,
+                    String,
+                    String,
+                );
+                let row: Option<WebhookOrderLookup> = sqlx::query_as(
+                    "SELECT o.id, o.user_id, o.event_id, o.ticket_tier_id, o.quantity, o.total_idr, \
+                            o.status, o.promo_code_id, o.attendees_json, \
+                            e.status, org.status \
+                     FROM orders o \
+                     INNER JOIN events e ON e.id = o.event_id \
+                     INNER JOIN organizers org ON org.id = e.organizer_id \
+                     WHERE o.order_code = ?",
+                )
+                .bind(&order_code)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?;
+
+                let Some((
+                    order_id,
+                    user_id,
+                    event_id,
+                    tier_id,
+                    quantity,
+                    total_idr,
+                    order_status,
+                    promo_code_id,
+                    attendees_json,
+                    event_status,
+                    organizer_status,
+                )) = row
+                else {
+                    return Err(WebhookSettlementError::NotFound("Pesanan tidak ditemukan.".into()));
+                };
+
+                if total_idr != amount_idr {
+                    return Err(WebhookSettlementError::AmountMismatch(
+                        "Nominal pembayaran tidak sesuai dengan total pesanan.".into(),
                     ));
                 }
 
-                let tier_move = sqlx::query(
-                    "UPDATE ticket_tiers \
-                     SET reserved_count = reserved_count - ?, sold_count = sold_count + ?, updated_at = ? \
-                     WHERE id = ? AND reserved_count >= ?",
-                )
-                .bind(quantity)
-                .bind(quantity)
-                .bind(&now_str)
-                .bind(tier_id)
-                .bind(quantity)
-                .execute(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+                if order_status == OrderStatus::Paid.as_str() {
+                    return Ok((WebhookSettlementOutcome::AlreadyPaid { order_code }, None));
+                }
 
-                if tier_move.rows_affected() != 1 {
-                    return Err(WebhookSettlementError::Internal(
-                        "Gagal memindahkan kuota reservasi menjadi terjual.".into(),
+                if order_status == OrderStatus::Cancelled.as_str() {
+                    return Ok((
+                        WebhookSettlementOutcome::Rejected {
+                            order_code,
+                            reason: "order_cancelled",
+                        },
+                        None,
                     ));
                 }
-            } else if order_status == OrderStatus::Expired.as_str() {
-                // Expiry sweep already released reserved_count; re-claim safely without ever touching reserved_count.
-                let reclaim = sqlx::query(
-                    "UPDATE ticket_tiers \
-                     SET sold_count = sold_count + ?, updated_at = ? \
-                     WHERE id = ? AND (sold_count + reserved_count + ?) <= quota",
-                )
-                .bind(quantity)
-                .bind(&now_str)
-                .bind(tier_id)
-                .bind(quantity)
-                .execute(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
 
-                if reclaim.rows_affected() != 1 {
-                    return Ok(WebhookSettlementOutcome::Rejected {
-                        order_code,
-                        reason: "order_expired_quota_exhausted",
-                    });
+                if !matches!(event_status.as_str(), "published" | "closed")
+                    || organizer_status != OrganizerStatus::Approved.as_str()
+                {
+                    return Ok((
+                        WebhookSettlementOutcome::Rejected {
+                            order_code,
+                            reason: "event_or_organizer_unavailable",
+                        },
+                        None,
+                    ));
                 }
 
-                if let Some(pid) = promo_code_id {
-                    let promo_reclaim = sqlx::query(
-                        "UPDATE promo_codes SET used_count = used_count + 1, updated_at = ? \
-                         WHERE id = ? AND is_active = 1 AND used_count < max_uses",
+                let mut quota_changed = None;
+                if order_status == OrderStatus::Pending.as_str() {
+                    let paid_update = sqlx::query(
+                        "UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? \
+                         WHERE id = ? AND status = 'pending'",
                     )
                     .bind(&now_str)
-                    .bind(pid)
+                    .bind(&now_str)
+                    .bind(order_id)
                     .execute(&mut *conn)
                     .await
                     .map_err(laravel::Error::from)?;
 
-                    if promo_reclaim.rows_affected() != 1 {
-                        sqlx::query(
-                            "UPDATE ticket_tiers SET sold_count = sold_count - ?, updated_at = ? \
-                             WHERE id = ? AND sold_count >= ?",
+                    if paid_update.rows_affected() != 1 {
+                        return Err(WebhookSettlementError::Internal(
+                            "Status pesanan berubah saat memproses webhook.".into(),
+                        ));
+                    }
+
+                    let tier_move = sqlx::query(
+                        "UPDATE ticket_tiers \
+                         SET reserved_count = reserved_count - ?, sold_count = sold_count + ?, updated_at = ? \
+                         WHERE id = ? AND reserved_count >= ?",
+                    )
+                    .bind(quantity)
+                    .bind(quantity)
+                    .bind(&now_str)
+                    .bind(tier_id)
+                    .bind(quantity)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(laravel::Error::from)?;
+
+                    if tier_move.rows_affected() != 1 {
+                        return Err(WebhookSettlementError::Internal(
+                            "Gagal memindahkan kuota reservasi menjadi terjual.".into(),
+                        ));
+                    }
+                } else if order_status == OrderStatus::Expired.as_str() {
+                    // Expiry sweep already released reserved_count; re-claim safely without ever touching reserved_count.
+                    let reclaim = sqlx::query(
+                        "UPDATE ticket_tiers \
+                         SET sold_count = sold_count + ?, updated_at = ? \
+                         WHERE id = ? AND (sold_count + reserved_count + ?) <= quota",
+                    )
+                    .bind(quantity)
+                    .bind(&now_str)
+                    .bind(tier_id)
+                    .bind(quantity)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(laravel::Error::from)?;
+
+                    if reclaim.rows_affected() != 1 {
+                        return Ok((
+                            WebhookSettlementOutcome::Rejected {
+                                order_code,
+                                reason: "order_expired_quota_exhausted",
+                            },
+                            None,
+                        ));
+                    }
+
+                    if let Some(pid) = promo_code_id {
+                        let promo_reclaim = sqlx::query(
+                            "UPDATE promo_codes SET used_count = used_count + 1, updated_at = ? \
+                             WHERE id = ? AND is_active = 1 AND used_count < max_uses",
                         )
-                        .bind(quantity)
                         .bind(&now_str)
-                        .bind(tier_id)
-                        .bind(quantity)
+                        .bind(pid)
                         .execute(&mut *conn)
                         .await
                         .map_err(laravel::Error::from)?;
 
-                        return Ok(WebhookSettlementOutcome::Rejected {
-                            order_code,
-                            reason: "order_expired_promo_exhausted",
-                        });
+                        if promo_reclaim.rows_affected() != 1 {
+                            sqlx::query(
+                                "UPDATE ticket_tiers SET sold_count = sold_count - ?, updated_at = ? \
+                                 WHERE id = ? AND sold_count >= ?",
+                            )
+                            .bind(quantity)
+                            .bind(&now_str)
+                            .bind(tier_id)
+                            .bind(quantity)
+                            .execute(&mut *conn)
+                            .await
+                            .map_err(laravel::Error::from)?;
+
+                            return Ok((
+                                WebhookSettlementOutcome::Rejected {
+                                    order_code,
+                                    reason: "order_expired_promo_exhausted",
+                                },
+                                None,
+                            ));
+                        }
                     }
-                }
 
-                let paid_update = sqlx::query(
-                    "UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? \
-                     WHERE id = ? AND status = 'expired'",
-                )
-                .bind(&now_str)
-                .bind(&now_str)
-                .bind(order_id)
-                .execute(&mut *conn)
-                .await
-                .map_err(laravel::Error::from)?;
+                    let paid_update = sqlx::query(
+                        "UPDATE orders SET status = 'paid', paid_at = ?, updated_at = ? \
+                         WHERE id = ? AND status = 'expired'",
+                    )
+                    .bind(&now_str)
+                    .bind(&now_str)
+                    .bind(order_id)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(laravel::Error::from)?;
 
-                if paid_update.rows_affected() != 1 {
-                    return Err(WebhookSettlementError::Internal(
-                        "Status pesanan kedaluwarsa berubah saat memproses webhook.".into(),
+                    if paid_update.rows_affected() != 1 {
+                        return Err(WebhookSettlementError::Internal(
+                            "Status pesanan kedaluwarsa berubah saat memproses webhook.".into(),
+                        ));
+                    }
+
+                    quota_changed = Some((event_id, tier_id));
+                } else {
+                    return Ok((
+                        WebhookSettlementOutcome::Rejected {
+                            order_code,
+                            reason: "invalid_order_status",
+                        },
+                        None,
                     ));
                 }
-            } else {
-                return Ok(WebhookSettlementOutcome::Rejected {
-                    order_code,
-                    reason: "invalid_order_status",
-                });
-            }
 
-            let attendees: Vec<OrderAttendee> = serde_json::from_str(&attendees_json)
-                .map_err(|err| WebhookSettlementError::Internal(format!("Data peserta rusak: {err}")))?;
-            insert_issued_tickets(conn, order_id, event_id, tier_id, user_id, &attendees, &now_str)
-                .await
-                .map_err(|err| WebhookSettlementError::Internal(err.to_string()))?;
+                let attendees: Vec<OrderAttendee> = serde_json::from_str(&attendees_json)
+                    .map_err(|err| WebhookSettlementError::Internal(format!("Data peserta rusak: {err}")))?;
+                insert_issued_tickets(conn, order_id, event_id, tier_id, user_id, &attendees, &now_str)
+                    .await
+                    .map_err(|err| WebhookSettlementError::Internal(err.to_string()))?;
 
-            Ok(WebhookSettlementOutcome::Settled { order_id, order_code })
+                Ok((
+                    WebhookSettlementOutcome::Settled { order_id, order_code },
+                    quota_changed,
+                ))
+            })
         })
-    })
-    .await?;
+        .await?;
+
+    if let Some((ev_id, t_id)) = quota_changed_tier {
+        dispatch_tier_quota_updates([(ev_id, t_id)]).await;
+    }
 
     if let WebhookSettlementOutcome::Settled { order_id, .. } = &outcome {
         if let Err(err) = (OrderPaid { order_id: *order_id }).dispatch().await {

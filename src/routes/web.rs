@@ -102,6 +102,7 @@ pub fn routes(route: &mut Router) {
         });
         route.middleware(require_organizer_event_scanner).group(|route| {
             route.get("/organizer/events/{event}/check-in", checkin::index);
+            route.get("/organizer/events/{event}/check-in/snapshot", checkin::snapshot);
             route
                 .post("/organizer/events/{event}/check-in", checkin::scan)
                 .middleware(Throttle::per_minute(120).bucket("checkin"));

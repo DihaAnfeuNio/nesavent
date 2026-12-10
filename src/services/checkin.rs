@@ -3,6 +3,7 @@ use laravel::errors::Status;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
+use crate::events::TicketCheckedIn;
 use crate::services::sqlite_tx::{format_sqlite_timestamp, with_immediate_tx};
 use crate::services::ticket_crypto::{QrVerifyError, verify_qr_payload};
 
@@ -98,171 +99,234 @@ pub async fn verify_and_check_in(
     input: CheckInInput,
     now: Timestamp,
 ) -> Result<CheckInOutcome, CheckInError> {
+    verify_and_check_in_with_scanned_at(app_key, staff_user_id, event_id, input, now, None).await
+}
+
+/// Variant of `verify_and_check_in` accepting an optional offline `scanned_at` timestamp.
+/// Preserves earliest existing `checked_in_at` on duplicate sync and clamps future timestamps to `now`.
+pub async fn verify_and_check_in_with_scanned_at(
+    app_key: &[u8],
+    staff_user_id: i64,
+    event_id: i64,
+    input: CheckInInput,
+    now: Timestamp,
+    scanned_at: Option<Timestamp>,
+) -> Result<CheckInOutcome, CheckInError> {
     let key = app_key.to_vec();
     let now_str = format_sqlite_timestamp(now);
+    let effective_checked_in_ts = match scanned_at {
+        Some(ts) if ts < now => ts,
+        _ => now,
+    };
+    let checked_in_str = format_sqlite_timestamp(effective_checked_in_ts);
 
-    with_immediate_tx::<CheckInOutcome, CheckInError, _>(move |conn| {
-        Box::pin(async move {
-            let ev_row: Option<(String, i64, String, i64)> = sqlx::query_as(
-                "SELECT e.status, o.user_id, o.status, \
-                        EXISTS( \
-                            SELECT 1 FROM organizer_members om \
-                            WHERE om.organizer_id = o.id \
-                              AND om.user_id = ? \
-                              AND om.role IN ('owner', 'manager', 'scanner_staff') \
-                        ) AS is_member \
-                 FROM events e INNER JOIN organizers o ON o.id = e.organizer_id \
-                 WHERE e.id = ?",
-            )
-            .bind(staff_user_id)
-            .bind(event_id)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
+    let (outcome, broadcast_stats) =
+        with_immediate_tx::<(CheckInOutcome, Option<(i64, i64)>), CheckInError, _>(move |conn| {
+            Box::pin(async move {
+                let ev_row: Option<(String, i64, String, i64)> = sqlx::query_as(
+                    "SELECT e.status, o.user_id, o.status, \
+                            EXISTS( \
+                                SELECT 1 FROM organizer_members om \
+                                WHERE om.organizer_id = o.id \
+                                  AND om.user_id = ? \
+                                  AND om.role IN ('owner', 'manager', 'scanner_staff') \
+                            ) AS is_member \
+                     FROM events e INNER JOIN organizers o ON o.id = e.organizer_id \
+                     WHERE e.id = ?",
+                )
+                .bind(staff_user_id)
+                .bind(event_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?;
 
-            let Some((ev_status, org_user_id, org_status, is_member)) = ev_row else {
-                return Err(CheckInError::NotFound("Event tidak ditemukan.".into()));
-            };
-            let has_staff_access = org_user_id == staff_user_id || is_member != 0;
-            if !has_staff_access || org_status != "approved" {
-                return Err(CheckInError::Forbidden(
-                    "Anda tidak memiliki izin check-in untuk event ini.".into(),
-                ));
-            }
-            if !matches!(ev_status.as_str(), "published" | "closed") {
-                return Ok(CheckInOutcome::EventUnavailable);
-            }
-
-            let (ticket_code, is_qr_mode) = match input {
-                CheckInInput::QrPayload(payload) => match verify_qr_payload(&key, event_id, &payload) {
-                    Ok(code) => (code, true),
-                    Err(QrVerifyError::InvalidFormat) => return Ok(CheckInOutcome::InvalidSignature),
-                    Err(QrVerifyError::InvalidSignature) => {
-                        let claimed_code = payload.trim().split('.').nth(1).unwrap_or_default();
-                        if !claimed_code.is_empty() {
-                            let other: Option<(i64,)> =
-                                sqlx::query_as("SELECT event_id FROM tickets WHERE UPPER(ticket_code) = UPPER(?)")
-                                    .bind(claimed_code)
-                                    .fetch_optional(&mut *conn)
-                                    .await
-                                    .map_err(laravel::Error::from)?;
-                            if let Some((other_event_id,)) = other
-                                && other_event_id != event_id
-                                && verify_qr_payload(&key, other_event_id, &payload).is_ok()
-                            {
-                                return Ok(CheckInOutcome::WrongEvent);
-                            }
-                        }
-                        return Ok(CheckInOutcome::InvalidSignature);
-                    }
-                },
-                CheckInInput::ManualCode(code) => {
-                    let trimmed = code.trim().to_string();
-                    if trimmed.is_empty() {
-                        return Ok(CheckInOutcome::NotFound);
-                    }
-                    (trimmed, false)
+                let Some((ev_status, org_user_id, org_status, is_member)) = ev_row else {
+                    return Err(CheckInError::NotFound("Event tidak ditemukan.".into()));
+                };
+                let has_staff_access = org_user_id == staff_user_id || is_member != 0;
+                if !has_staff_access || org_status != "approved" {
+                    return Err(CheckInError::Forbidden(
+                        "Anda tidak memiliki izin check-in untuk event ini.".into(),
+                    ));
                 }
-            };
+                if !matches!(ev_status.as_str(), "published" | "closed") {
+                    return Ok((CheckInOutcome::EventUnavailable, None));
+                }
 
-            type TicketRow = (i64, i64, String, String, Option<String>, String, Option<String>, String);
-            let row: Option<TicketRow> = sqlx::query_as(
-                "SELECT t.id, t.event_id, t.ticket_code, t.attendee_name, t.attendee_nim, \
-                        t.status, t.checked_in_at, tt.name \
-                 FROM tickets t INNER JOIN ticket_tiers tt ON tt.id = t.ticket_tier_id \
-                 WHERE UPPER(t.ticket_code) = UPPER(?)",
-            )
-            .bind(&ticket_code)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
+                let (ticket_code, is_qr_mode) = match input {
+                    CheckInInput::QrPayload(payload) => match verify_qr_payload(&key, event_id, &payload) {
+                        Ok(code) => (code, true),
+                        Err(QrVerifyError::InvalidFormat) => return Ok((CheckInOutcome::InvalidSignature, None)),
+                        Err(QrVerifyError::InvalidSignature) => {
+                            let claimed_code = payload.trim().split('.').nth(1).unwrap_or_default();
+                            if !claimed_code.is_empty() {
+                                let other: Option<(i64,)> =
+                                    sqlx::query_as("SELECT event_id FROM tickets WHERE UPPER(ticket_code) = UPPER(?)")
+                                        .bind(claimed_code)
+                                        .fetch_optional(&mut *conn)
+                                        .await
+                                        .map_err(laravel::Error::from)?;
+                                if let Some((other_event_id,)) = other
+                                    && other_event_id != event_id
+                                    && verify_qr_payload(&key, other_event_id, &payload).is_ok()
+                                {
+                                    return Ok((CheckInOutcome::WrongEvent, None));
+                                }
+                            }
+                            return Ok((CheckInOutcome::InvalidSignature, None));
+                        }
+                    },
+                    CheckInInput::ManualCode(code) => {
+                        let trimmed = code.trim().to_string();
+                        if trimmed.is_empty() {
+                            return Ok((CheckInOutcome::NotFound, None));
+                        }
+                        (trimmed, false)
+                    }
+                };
 
-            let Some((
-                ticket_id,
-                ticket_event_id,
-                canonical_code,
-                attendee_name,
-                attendee_nim,
-                status,
-                existing_ts,
-                tier_name,
-            )) = row
-            else {
-                return Ok(CheckInOutcome::NotFound);
-            };
+                type TicketRow = (i64, i64, String, String, Option<String>, String, Option<String>, String);
+                let row: Option<TicketRow> = sqlx::query_as(
+                    "SELECT t.id, t.event_id, t.ticket_code, t.attendee_name, t.attendee_nim, \
+                            t.status, t.checked_in_at, tt.name \
+                     FROM tickets t INNER JOIN ticket_tiers tt ON tt.id = t.ticket_tier_id \
+                     WHERE UPPER(t.ticket_code) = UPPER(?)",
+                )
+                .bind(&ticket_code)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?;
 
-            if ticket_event_id != event_id {
-                return Ok(if is_qr_mode {
-                    CheckInOutcome::WrongEvent
-                } else {
-                    CheckInOutcome::NotFound
-                });
-            }
-
-            if status != "valid" {
-                return Ok(CheckInOutcome::TicketCancelled);
-            }
-
-            if let Some(checked_in_at) = existing_ts {
-                return Ok(CheckInOutcome::AlreadyCheckedIn(CheckedInTicketInfo {
-                    id: ticket_id,
-                    ticket_code: canonical_code,
+                let Some((
+                    ticket_id,
+                    ticket_event_id,
+                    canonical_code,
                     attendee_name,
                     attendee_nim,
+                    status,
+                    existing_ts,
                     tier_name,
-                    checked_in_at,
-                }));
-            }
+                )) = row
+                else {
+                    return Ok((CheckInOutcome::NotFound, None));
+                };
 
-            let update_res = sqlx::query(
-                "UPDATE tickets SET checked_in_at = ?, checked_in_by = ?, updated_at = ? \
-                 WHERE id = ? AND event_id = ? AND status = 'valid' AND checked_in_at IS NULL",
-            )
-            .bind(&now_str)
-            .bind(staff_user_id)
-            .bind(&now_str)
-            .bind(ticket_id)
-            .bind(event_id)
-            .execute(&mut *conn)
-            .await
-            .map_err(laravel::Error::from)?;
+                if ticket_event_id != event_id {
+                    return Ok((
+                        if is_qr_mode {
+                            CheckInOutcome::WrongEvent
+                        } else {
+                            CheckInOutcome::NotFound
+                        },
+                        None,
+                    ));
+                }
 
-            if update_res.rows_affected() == 1 {
-                return Ok(CheckInOutcome::CheckedIn(CheckedInTicketInfo {
-                    id: ticket_id,
-                    ticket_code: canonical_code,
-                    attendee_name,
-                    attendee_nim,
-                    tier_name,
-                    checked_in_at: now_str,
-                }));
-            }
+                if status != "valid" {
+                    return Ok((CheckInOutcome::TicketCancelled, None));
+                }
 
-            let latest: Option<(String, Option<String>)> =
-                sqlx::query_as("SELECT status, checked_in_at FROM tickets WHERE id = ?")
-                    .bind(ticket_id)
-                    .fetch_optional(&mut *conn)
+                if let Some(checked_in_at) = existing_ts {
+                    return Ok((
+                        CheckInOutcome::AlreadyCheckedIn(CheckedInTicketInfo {
+                            id: ticket_id,
+                            ticket_code: canonical_code,
+                            attendee_name,
+                            attendee_nim,
+                            tier_name,
+                            checked_in_at,
+                        }),
+                        None,
+                    ));
+                }
+
+                let update_res = sqlx::query(
+                    "UPDATE tickets SET checked_in_at = ?, checked_in_by = ?, updated_at = ? \
+                     WHERE id = ? AND event_id = ? AND status = 'valid' AND checked_in_at IS NULL",
+                )
+                .bind(&checked_in_str)
+                .bind(staff_user_id)
+                .bind(&now_str)
+                .bind(ticket_id)
+                .bind(event_id)
+                .execute(&mut *conn)
+                .await
+                .map_err(laravel::Error::from)?;
+
+                if update_res.rows_affected() == 1 {
+                    let (total_valid, checked_in): (i64, i64) = sqlx::query_as(
+                        "SELECT \
+                            COALESCE(SUM(CASE WHEN status = 'valid' THEN 1 ELSE 0 END), 0), \
+                            COALESCE(SUM(CASE WHEN status = 'valid' AND checked_in_at IS NOT NULL THEN 1 ELSE 0 END), 0) \
+                         FROM tickets WHERE event_id = ?",
+                    )
+                    .bind(event_id)
+                    .fetch_one(&mut *conn)
                     .await
                     .map_err(laravel::Error::from)?;
 
-            if let Some((latest_status, latest_ts)) = latest {
-                if latest_status != "valid" {
-                    return Ok(CheckInOutcome::TicketCancelled);
+                    return Ok((
+                        CheckInOutcome::CheckedIn(CheckedInTicketInfo {
+                            id: ticket_id,
+                            ticket_code: canonical_code,
+                            attendee_name,
+                            attendee_nim,
+                            tier_name,
+                            checked_in_at: checked_in_str,
+                        }),
+                        Some((total_valid, checked_in)),
+                    ));
                 }
-                if let Some(ts) = latest_ts {
-                    return Ok(CheckInOutcome::AlreadyCheckedIn(CheckedInTicketInfo {
-                        id: ticket_id,
-                        ticket_code: canonical_code,
-                        attendee_name,
-                        attendee_nim,
-                        tier_name,
-                        checked_in_at: ts,
-                    }));
-                }
-            }
 
-            Ok(CheckInOutcome::NotFound)
+                let latest: Option<(String, Option<String>)> =
+                    sqlx::query_as("SELECT status, checked_in_at FROM tickets WHERE id = ?")
+                        .bind(ticket_id)
+                        .fetch_optional(&mut *conn)
+                        .await
+                        .map_err(laravel::Error::from)?;
+
+                if let Some((latest_status, latest_ts)) = latest {
+                    if latest_status != "valid" {
+                        return Ok((CheckInOutcome::TicketCancelled, None));
+                    }
+                    if let Some(ts) = latest_ts {
+                        return Ok((
+                            CheckInOutcome::AlreadyCheckedIn(CheckedInTicketInfo {
+                                id: ticket_id,
+                                ticket_code: canonical_code,
+                                attendee_name,
+                                attendee_nim,
+                                tier_name,
+                                checked_in_at: ts,
+                            }),
+                            None,
+                        ));
+                    }
+                }
+
+                Ok((CheckInOutcome::NotFound, None))
+            })
         })
-    })
-    .await
+        .await?;
+
+    if let (CheckInOutcome::CheckedIn(info), Some((total_valid, checked_in))) = (&outcome, broadcast_stats) {
+        let remaining = (total_valid - checked_in).max(0);
+        if let Err(err) = (TicketCheckedIn {
+            event_id,
+            ticket_id: info.id,
+            ticket_code: info.ticket_code.clone(),
+            attendee_name: info.attendee_name.clone(),
+            checked_in_at: info.checked_in_at.clone(),
+            total_valid,
+            checked_in,
+            remaining,
+        })
+        .dispatch()
+        .await
+        {
+            laravel::report(err);
+        }
+    }
+
+    Ok(outcome)
 }

@@ -395,6 +395,62 @@ export interface CheckInScanResponse {
     stats: CheckInStats;
 }
 
+export interface TierQuotaUpdatedPayload {
+    event_id: number;
+    tier_id: number;
+    available_quota: number;
+}
+
+export interface TicketCheckedInPayload {
+    event_id: number;
+    ticket_id: number;
+    ticket_code: string;
+    attendee_name: string;
+    checked_in_at: string;
+    total_valid: number;
+    checked_in: number;
+    remaining: number;
+}
+
+export interface OfflineCheckInSnapshotTicket {
+    ticket_id: number;
+    ticket_code_hash: string;
+    masked_code: string;
+    attendee_name: string;
+    attendee_nim: string | null;
+    tier_name: string;
+    status: TicketStatus;
+    checked_in_at: string | null;
+}
+
+export interface OfflineCheckInSnapshot {
+    event_id: number;
+    generated_at: string;
+    tickets: OfflineCheckInSnapshotTicket[];
+}
+
+export interface PendingOfflineCheckInItem {
+    id: string;
+    event_id: number;
+    ticket_id: number | null;
+    ticket_code_hash: string;
+    masked_code: string;
+    attendee_name: string;
+    tier_name: string;
+    qr_payload?: string;
+    ticket_code?: string;
+    scanned_at: string;
+}
+
+export interface OfflineSyncResultItem {
+    id: string;
+    masked_code: string;
+    attendee_name: string;
+    outcome: CheckInScanResponse['outcome'];
+    message: string;
+    scanned_at: string;
+}
+
 export interface AuditLogItem {
     id: number;
     actor_user_id: number | null;

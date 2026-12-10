@@ -1,5 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { ArrowLeft, Building2, CalendarDays, CalendarPlus, MapPin, Tag, Users } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -9,12 +10,13 @@ import { CheckoutDrawer } from '@/components/unesa/CheckoutDrawer';
 import { StatusBanner } from '@/components/unesa/StatusBanner';
 import { AppLayout } from '@/layouts/AppLayout';
 import { CATEGORY_LABELS, ORG_TYPE_LABELS, formatDateRangeId, posterUrl } from '@/lib/format';
-import type { PublicEventDetail, PublicOrganizerSummary, PublicTier } from '@/types/nesavent';
+import { subscribePublicChannel } from '@/lib/reverbClient';
+import type { PublicEventDetail, PublicOrganizerSummary, PublicTier, TierQuotaUpdatedPayload } from '@/types/nesavent';
 
 export default function Show({
     event,
     organizer,
-    tiers,
+    tiers: initialTiers,
     status_banner,
     can_checkout,
     user_unesa_eligible,
@@ -28,6 +30,23 @@ export default function Show({
     user_unesa_eligible: boolean;
     waitlisted_tier_ids?: number[];
 }) {
+    const [tiers, setTiers] = useState<PublicTier[]>(initialTiers);
+
+    useEffect(() => {
+        setTiers(initialTiers);
+    }, [initialTiers]);
+
+    useEffect(() => {
+        return subscribePublicChannel<TierQuotaUpdatedPayload>(`event.${event.id}`, 'TierQuotaUpdated', (payload) => {
+            if (payload.event_id !== event.id) return;
+            setTiers((prev) =>
+                prev.map((tier) =>
+                    tier.id === payload.tier_id ? { ...tier, available_quota: payload.available_quota } : tier,
+                ),
+            );
+        });
+    }, [event.id]);
+
     const imgUrl = posterUrl(event.poster_path);
     const canExportCalendar = event.status === 'published' || event.status === 'closed';
 
