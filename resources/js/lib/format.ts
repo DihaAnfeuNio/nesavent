@@ -29,19 +29,19 @@ export const CAMPUS_SHORT_LABELS: Record<CampusLocation, string> = {
 };
 
 export const FACULTY_LABELS: Record<Faculty, string> = {
-    FT: 'FT: Teknik',
-    FEB: 'FEB: Ekonomika & Bisnis',
-    FMIPA: 'FMIPA: MIPA',
-    FISIPOL: 'FISIPOL: Ilmu Sosial & Politik',
-    FH: 'FH: Hukum',
-    FV: 'FV: Vokasi',
-    FIP: 'FIP: Ilmu Pendidikan',
-    FBS: 'FBS: Bahasa & Seni',
-    FIKK: 'FIKK: Keolahragaan & Kesehatan',
-    FPsi: 'FPsi: Psikologi',
-    FK: 'FK: Kedokteran',
-    FKP: 'FKP: Ketahanan Pangan',
-    PSDKU: 'PSDKU: Kampus 5 Magetan',
+    FT: 'Fakultas Teknik',
+    FEB: 'Fakultas Ekonomika dan Bisnis',
+    FMIPA: 'Fakultas Matematika dan Ilmu Pengetahuan Alam',
+    FISIPOL: 'Fakultas Ilmu Sosial dan Ilmu Politik',
+    FH: 'Fakultas Hukum',
+    FV: 'Fakultas Vokasi',
+    FIP: 'Fakultas Ilmu Pendidikan',
+    FBS: 'Fakultas Bahasa dan Seni',
+    FIKK: 'Fakultas Ilmu Keolahragaan dan Kesehatan',
+    FPsi: 'Fakultas Psikologi',
+    FK: 'Fakultas Kedokteran',
+    FKP: 'Fakultas Ketahanan Pangan',
+    PSDKU: 'PSDKU Kampus 5 Magetan',
     LINTAS_FAKULTAS: 'Lintas Fakultas',
 };
 
