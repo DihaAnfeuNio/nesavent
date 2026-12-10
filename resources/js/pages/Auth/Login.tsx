@@ -58,10 +58,13 @@ export default function Login({
                         href="/"
                         className="inline-flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
                     >
-                        <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white text-base font-black text-unesa-navy">
-                            N
-                            <span className="absolute inset-x-0 bottom-0 h-1 bg-unesa-gold" aria-hidden="true" />
-                        </span>
+                        <img
+                            src="/logo.webp"
+                            alt=""
+                            width={36}
+                            height={36}
+                            className="size-9 shrink-0 object-contain"
+                        />
                         <span className="text-lg font-extrabold tracking-tight text-white">Nesavent</span>
                     </DomainLink>
                 </div>
@@ -89,10 +92,13 @@ export default function Login({
                         href="/"
                         className="inline-flex min-h-11 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:hidden"
                     >
-                        <span className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-unesa-navy text-sm font-black text-white">
-                            N
-                            <span className="absolute inset-x-0 bottom-0 h-1 bg-unesa-gold" aria-hidden="true" />
-                        </span>
+                        <img
+                            src="/logo.webp"
+                            alt=""
+                            width={32}
+                            height={32}
+                            className="size-8 shrink-0 object-contain"
+                        />
                         <span className="text-base font-extrabold tracking-tight text-unesa-navy">Nesavent</span>
                     </DomainLink>
 

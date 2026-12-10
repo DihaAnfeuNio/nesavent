@@ -99,7 +99,7 @@ Palet dibatasi pada 2 warna inti, 1 warna aksen terukur, warna netral permukaan,
 
 ## 10. Aset Visual & Placeholder Jujur
 
-- **Identitas Logo:** Saat ini memakai monogram teks huruf `N` berlatar emas UNESA berdampingan dengan wordmark `Nesavent` sebagai placeholder tipografis sampai aset logo final disepakati pemilik proyek.
+- **Identitas Logo:** Menggunakan mark tiket miring berhuruf `N` dalam biru dan emas di [logo.webp](file:///Users/nio/Coding/nesavent/public/logo.webp) berdampingan dengan wordmark `Nesavent`, serta turunan ikon [icon-192.png](file:///Users/nio/Coding/nesavent/public/icon-192.png), [icon-512.png](file:///Users/nio/Coding/nesavent/public/icon-512.png), [apple-touch-icon.png](file:///Users/nio/Coding/nesavent/public/apple-touch-icon.png), dan [favicon.ico](file:///Users/nio/Coding/nesavent/public/favicon.ico).
 - **Foto & Ilustrasi:** Poster event berasal dari unggahan organizer atau poster tipografis UNESA berbasis data acara nyata. Tidak menggunakan ilustrasi stok generik, avatar buatan, atau foto profil fiktif.
 
 ## 11. Responsif & Aksesibilitas

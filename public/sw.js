@@ -1,5 +1,5 @@
-const CACHE_NAME = 'nesavent-v3-static';
-const PRECACHE_URLS = ['/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'nesavent-v3-static-2';
+const PRECACHE_URLS = ['/manifest.webmanifest', '/logo.webp', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
@@ -28,7 +28,9 @@ self.addEventListener('fetch', (event) => {
 
     if (
         url.pathname.startsWith('/build/assets/') ||
-        url.pathname === '/icon.svg' ||
+        url.pathname === '/logo.webp' ||
+        url.pathname === '/icon-192.png' ||
+        url.pathname === '/icon-512.png' ||
         url.pathname === '/manifest.webmanifest'
     ) {
         event.respondWith(

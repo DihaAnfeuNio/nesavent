@@ -159,10 +159,13 @@ export function AppLayout({
                             hostContext={effectiveHostContext}
                             className="flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                         >
-                            <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-unesa-navy text-base font-black text-white">
-                                N
-                                <span className="absolute inset-x-0 bottom-0 h-1 bg-unesa-gold" aria-hidden="true" />
-                            </span>
+                            <img
+                                src="/logo.webp"
+                                alt=""
+                                width={36}
+                                height={36}
+                                className="size-9 shrink-0 object-contain"
+                            />
                             <div className="flex items-baseline gap-2.5">
                                 <span className="text-[17px] font-extrabold tracking-tight text-unesa-navy">
                                     Nesavent
@@ -374,9 +377,13 @@ export function AppLayout({
                     <div className="grid grid-cols-1 gap-8 md:grid-cols-12">
                         <div className="md:col-span-4">
                             <div className="flex items-center gap-2.5">
-                                <span className="flex size-8 items-center justify-center rounded-md bg-unesa-gold text-sm font-black text-slate-950">
-                                    N
-                                </span>
+                                <img
+                                    src="/logo.webp"
+                                    alt=""
+                                    width={32}
+                                    height={32}
+                                    className="size-8 shrink-0 object-contain"
+                                />
                                 <span className="text-lg font-extrabold tracking-tight text-white">Nesavent</span>
                             </div>
                             <p className="mt-3 max-w-sm text-sm leading-relaxed text-slate-300">
