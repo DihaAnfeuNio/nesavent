@@ -1,19 +1,230 @@
 import { Link } from '@inertiajs/react';
-import { CalendarDays, CheckCircle2, Maximize2, MapPin, User } from 'lucide-react';
+import { CalendarDays, CalendarPlus, CheckCircle2, Download, Maximize2, MapPin, User } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CAMPUS_LABELS, formatDateTimeId } from '@/lib/format';
 import type { MyTicketItem } from '@/types/nesavent';
 
+function wrapCanvasLines(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    maxWidth: number,
+    maxLines: number,
+): string[] {
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return [];
+    const lines: string[] = [];
+    let current = words[0];
+
+    for (let i = 1; i < words.length; i++) {
+        const candidate = `${current} ${words[i]}`;
+        if (ctx.measureText(candidate).width <= maxWidth) {
+            current = candidate;
+        } else {
+            lines.push(current);
+            current = words[i];
+            if (lines.length === maxLines - 1) {
+                const rest = [current, ...words.slice(i + 1)].join(' ');
+                let trimmed = rest;
+                while (trimmed.length > 1 && ctx.measureText(`${trimmed}...`).width > maxWidth) {
+                    trimmed = trimmed.slice(0, -1).trimEnd();
+                }
+                lines.push(rest === trimmed ? trimmed : `${trimmed}...`);
+                return lines;
+            }
+        }
+    }
+
+    lines.push(current);
+    return lines;
+}
+
+async function renderTicketPng(svgElement: SVGSVGElement, ticket: MyTicketItem): Promise<Blob> {
+    const serializer = new XMLSerializer();
+    let svgString = serializer.serializeToString(svgElement);
+    if (!svgString.includes('xmlns="http://www.w3.org/2000/svg"')) {
+        svgString = svgString.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    }
+
+    const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgString)}`;
+    const qrImage = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Gagal memuat gambar QR Code.'));
+        img.src = svgDataUrl;
+    });
+
+    const width = 800;
+    const height = 450;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+        throw new Error('Konteks kanvas 2D tidak tersedia.');
+    }
+
+    // Crisp white ticket card background
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+
+    // Outer card border
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(1, 1, width - 2, height - 2);
+
+    // UNESA Navy top stub header + warm gold bottom divider
+    const headerHeight = 112;
+    ctx.fillStyle = '#0F2A5F';
+    ctx.fillRect(0, 0, width, headerHeight);
+    ctx.fillStyle = '#D99B16';
+    ctx.fillRect(0, headerHeight - 4, width, 4);
+
+    // Header label
+    ctx.fillStyle = '#FCD34D';
+    ctx.font = '700 13px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(`NESAVENT · E-TIKET · ${ticket.tier_name.toUpperCase()}`, 32, 34);
+
+    // Order code right-aligned in header
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#E2E8F0';
+    ctx.font = '600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillText(ticket.order_code, width - 32, 34);
+    ctx.textAlign = 'left';
+
+    // Event title (up to 2 lines)
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 22px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif';
+    const titleLines = wrapCanvasLines(ctx, ticket.event.title, width - 64, 2);
+    titleLines.forEach((line, index) => {
+        ctx.fillText(line, 32, 66 + index * 28);
+    });
+
+    // Left column metadata
+    const leftX = 32;
+    const leftMaxWidth = 440;
+    let cursorY = 152;
+
+    const drawField = (label: string, value: string, maxLines = 2) => {
+        ctx.fillStyle = '#64748B';
+        ctx.font = '700 11px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText(label, leftX, cursorY);
+        cursorY += 20;
+
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '600 16px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif';
+        const lines = wrapCanvasLines(ctx, value, leftMaxWidth, maxLines);
+        lines.forEach((line) => {
+            ctx.fillText(line, leftX, cursorY);
+            cursorY += 22;
+        });
+        cursorY += 12;
+    };
+
+    const attendeeText = ticket.attendee_nim
+        ? `${ticket.attendee_name} (NIM: ${ticket.attendee_nim})`
+        : ticket.attendee_name;
+    drawField('PESERTA', attendeeText, 2);
+    drawField('WAKTU PELAKSANAAN', formatDateTimeId(ticket.event.start_at), 1);
+    drawField(
+        'LOKASI ACARA',
+        `${ticket.event.venue_name} (${CAMPUS_LABELS[ticket.event.campus_location] ?? ticket.event.campus_location})`,
+        2,
+    );
+
+    // Ticket code badge at bottom-left
+    ctx.fillStyle = '#F1F5F9';
+    ctx.fillRect(leftX, height - 74, 300, 44);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(leftX, height - 74, 300, 44);
+    ctx.fillStyle = '#0F2A5F';
+    ctx.font = '700 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillText(ticket.ticket_code, leftX + 16, height - 46);
+
+    // Dashed vertical stub divider
+    ctx.save();
+    ctx.setLineDash([6, 6]);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(506, headerHeight + 16);
+    ctx.lineTo(506, height - 16);
+    ctx.stroke();
+    ctx.restore();
+
+    // Right QR white box with generous quiet zone
+    const qrBoxSize = 232;
+    const qrBoxX = 538;
+    const qrBoxY = 144;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize);
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize);
+
+    const qrPadding = 16;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+        qrImage,
+        qrBoxX + qrPadding,
+        qrBoxY + qrPadding,
+        qrBoxSize - qrPadding * 2,
+        qrBoxSize - qrPadding * 2,
+    );
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#475569';
+    ctx.font = '600 12px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('Pindai QR saat check-in', qrBoxX + qrBoxSize / 2, qrBoxY + qrBoxSize + 24);
+    ctx.textAlign = 'left';
+
+    return await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => {
+            if (blob) {
+                resolve(blob);
+            } else {
+                reject(new Error('Gagal mengekspor gambar PNG dari kanvas.'));
+            }
+        }, 'image/png');
+    });
+}
+
 export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
     const [zoomOpen, setZoomOpen] = useState(false);
+    const [downloading, setDownloading] = useState(false);
+    const [downloadError, setDownloadError] = useState<string | null>(null);
+    const qrSvgRef = useRef<SVGSVGElement | null>(null);
 
     const isCancelled = ticket.status === 'cancelled' || ticket.event.status === 'cancelled';
     const isCheckedIn = ticket.checked_in_at !== null;
+    const canExportCalendar = !isCancelled && (ticket.event.status === 'published' || ticket.event.status === 'closed');
+
+    const handleDownloadPng = async () => {
+        if (typeof window === 'undefined' || !qrSvgRef.current || isCancelled) return;
+        setDownloadError(null);
+        setDownloading(true);
+        try {
+            const blob = await renderTicketPng(qrSvgRef.current, ticket);
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${ticket.ticket_code}.png`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch {
+            setDownloadError('Gagal mengunduh e-tiket PNG. Silakan coba lagi atau perbesar QR.');
+        } finally {
+            setDownloading(false);
+        }
+    };
 
     return (
         <>
@@ -22,7 +233,7 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                     <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                             <p className="text-[11px] font-semibold tracking-wider text-amber-300 uppercase">
-                                {ticket.tier_name} • {ticket.order_code}
+                                {ticket.tier_name} · {ticket.order_code}
                             </p>
                             <Link
                                 href={`/events/${ticket.event.slug}`}
@@ -36,7 +247,7 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                             <Badge variant="destructive">Dibatalkan</Badge>
                         ) : isCheckedIn ? (
                             <Badge variant="success">
-                                <CheckCircle2 className="size-3" />
+                                <CheckCircle2 className="size-3" aria-hidden="true" />
                                 Sudah Check-in
                             </Badge>
                         ) : (
@@ -49,6 +260,7 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                     <div className="flex flex-col items-center gap-2 border-b border-dashed border-border bg-muted/20 p-5 sm:border-r sm:border-b-0">
                         <div className="rounded-xl border border-border bg-white p-3 shadow-xs">
                             <QRCodeSVG
+                                ref={qrSvgRef}
                                 value={ticket.qr_payload}
                                 size={136}
                                 level="M"
@@ -60,16 +272,33 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                             {ticket.ticket_code}
                         </code>
                         {!isCancelled && (
-                            <Button variant="outline" size="sm" onClick={() => setZoomOpen(true)} className="w-full">
-                                <Maximize2 data-icon="inline-start" aria-hidden="true" />
-                                Perbesar QR
-                            </Button>
+                            <div className="flex w-full flex-col gap-2">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setZoomOpen(true)}
+                                    className="w-full"
+                                >
+                                    <Maximize2 data-icon="inline-start" aria-hidden="true" />
+                                    Perbesar QR
+                                </Button>
+                                <Button
+                                    variant="default"
+                                    size="sm"
+                                    disabled={downloading}
+                                    onClick={handleDownloadPng}
+                                    className="w-full"
+                                >
+                                    <Download data-icon="inline-start" aria-hidden="true" />
+                                    {downloading ? 'Menyiapkan PNG...' : 'Unduh E-Tiket (PNG)'}
+                                </Button>
+                            </div>
                         )}
                     </div>
 
                     <div className="flex min-w-0 flex-1 flex-col gap-2.5 p-5 text-sm">
                         <div className="flex items-start gap-2">
-                            <User className="mt-0.5 size-4 shrink-0 text-primary" />
+                            <User className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
                             <div>
                                 <p className="font-bold text-foreground">{ticket.attendee_name}</p>
                                 <p className="text-xs text-muted-foreground">
@@ -79,16 +308,35 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                         </div>
 
                         <div className="flex items-start gap-2 text-muted-foreground">
-                            <CalendarDays className="mt-0.5 size-4 shrink-0 text-primary" />
+                            <CalendarDays className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
                             <span>{formatDateTimeId(ticket.event.start_at)}</span>
                         </div>
 
                         <div className="flex items-start gap-2 text-muted-foreground">
-                            <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
+                            <MapPin className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
                             <span>
                                 {ticket.event.venue_name} ({CAMPUS_LABELS[ticket.event.campus_location]})
                             </span>
                         </div>
+
+                        {canExportCalendar && (
+                            <div className="pt-1">
+                                <a
+                                    href={`/events/${ticket.event.slug}/calendar.ics`}
+                                    download={`${ticket.event.slug}.ics`}
+                                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                >
+                                    <CalendarPlus data-icon="inline-start" aria-hidden="true" />
+                                    Simpan ke Kalender (.ics)
+                                </a>
+                            </div>
+                        )}
+
+                        {downloadError && (
+                            <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-900">
+                                {downloadError}
+                            </p>
+                        )}
 
                         {isCheckedIn && ticket.checked_in_at && (
                             <p className="mt-1 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">

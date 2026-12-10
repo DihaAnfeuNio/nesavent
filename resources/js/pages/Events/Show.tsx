@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
-import { ArrowLeft, Building2, CalendarDays, MapPin, Tag, Users } from 'lucide-react';
+import { ArrowLeft, Building2, CalendarDays, CalendarPlus, MapPin, Tag, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { AudienceBadge, CampusBadge, FacultyBadge } from '@/components/unesa/CampusBadge';
@@ -28,6 +29,7 @@ export default function Show({
     waitlisted_tier_ids?: number[];
 }) {
     const imgUrl = posterUrl(event.poster_path);
+    const canExportCalendar = event.status === 'published' || event.status === 'closed';
 
     return (
         <AppLayout title={event.title}>
@@ -102,13 +104,25 @@ export default function Show({
                                 <div className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-muted/40 p-4 sm:grid-cols-2">
                                     <div className="flex items-start gap-2.5">
                                         <CalendarDays className="mt-0.5 size-4 shrink-0 text-primary" />
-                                        <div>
-                                            <p className="text-xs font-semibold text-muted-foreground uppercase">
-                                                Waktu Pelaksanaan
-                                            </p>
-                                            <p className="mt-0.5 text-sm font-semibold text-foreground">
-                                                {formatDateRangeId(event.start_at, event.end_at)}
-                                            </p>
+                                        <div className="flex flex-col items-start gap-2">
+                                            <div>
+                                                <p className="text-xs font-semibold text-muted-foreground uppercase">
+                                                    Waktu Pelaksanaan
+                                                </p>
+                                                <p className="mt-0.5 text-sm font-semibold text-foreground">
+                                                    {formatDateRangeId(event.start_at, event.end_at)}
+                                                </p>
+                                            </div>
+                                            {canExportCalendar && (
+                                                <a
+                                                    href={`/events/${event.slug}/calendar.ics`}
+                                                    download={`${event.slug}.ics`}
+                                                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                                >
+                                                    <CalendarPlus data-icon="inline-start" aria-hidden="true" />
+                                                    Simpan ke Kalender (.ics)
+                                                </a>
+                                            )}
                                         </div>
                                     </div>
 
@@ -131,10 +145,13 @@ export default function Show({
                                                 Penyelenggara Terverifikasi
                                             </p>
                                             <div className="mt-0.5 flex flex-wrap items-center gap-2">
-                                                <span className="inline-flex items-center gap-1 text-sm font-bold text-foreground">
-                                                    <Users className="size-3.5 text-primary" />
+                                                <Link
+                                                    href={`/organizers/${organizer.slug}`}
+                                                    className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-sm font-bold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-0"
+                                                >
+                                                    <Users className="size-3.5 text-primary" aria-hidden="true" />
                                                     {organizer.name}
-                                                </span>
+                                                </Link>
                                                 <Badge variant="secondary">
                                                     {ORG_TYPE_LABELS[organizer.org_type] ?? organizer.org_type}
                                                 </Badge>

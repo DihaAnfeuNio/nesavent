@@ -114,6 +114,11 @@ export interface PublicOrganizerSummary {
     status: OrganizerStatus;
 }
 
+export interface PublicOrganizerProfile extends PublicOrganizerSummary {
+    description: string;
+    contact_info: string;
+}
+
 export interface PublicTier {
     id: number;
     name: string;

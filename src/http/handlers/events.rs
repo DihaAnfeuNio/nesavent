@@ -1,4 +1,4 @@
-use laravel::http::Query;
+use laravel::http::{Query, Response, StatusCode, header};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -138,6 +138,36 @@ fn sorted_active_tiers(event: &Event) -> Vec<PublicTierProp> {
     tiers.into_iter().map(PublicTierProp::from).collect()
 }
 
+/// Converts an eager-loaded `Event` (with `organizer` and `ticket_tiers`) into a public card prop.
+pub fn to_public_event_card(event: &Event) -> PublicEventCard {
+    let org: &Organizer = &event.organizer;
+    let tiers = sorted_active_tiers(event);
+    let min_price_idr = tiers.iter().map(|t| t.price_idr).min();
+    let has_free_tier = tiers.iter().any(|t| t.price_idr == 0);
+    let available_quota = tiers.iter().map(|t| t.available_quota).sum();
+
+    PublicEventCard {
+        id: event.id,
+        title: event.title.clone(),
+        slug: event.slug.clone(),
+        summary: event.summary.clone(),
+        poster_path: event.poster_path.clone(),
+        category: event.category,
+        campus_location: event.campus_location,
+        faculty: event.faculty,
+        venue_name: event.venue_name.clone(),
+        audience_type: event.audience_type,
+        start_at: event.start_at,
+        end_at: event.end_at,
+        status: event.status,
+        organizer: PublicOrganizerSummary::from(org),
+        min_price_idr,
+        has_free_tier,
+        available_quota,
+        tiers,
+    }
+}
+
 /// Renders the public UNESA event catalog on the homepage (`GET /`).
 pub async fn home(filters: Query<CatalogFilters>) -> laravel::Result<Page> {
     index(filters).await
@@ -209,30 +239,7 @@ pub async fn index(Query(filters): Query<CatalogFilters>) -> laravel::Result<Pag
             }
         }
 
-        let min_price_idr = tiers.iter().map(|t| t.price_idr).min();
-        let has_free_tier = tiers.iter().any(|t| t.price_idr == 0);
-        let available_quota = tiers.iter().map(|t| t.available_quota).sum();
-
-        events.push(PublicEventCard {
-            id: ev.id,
-            title: ev.title.clone(),
-            slug: ev.slug.clone(),
-            summary: ev.summary.clone(),
-            poster_path: ev.poster_path.clone(),
-            category: ev.category,
-            campus_location: ev.campus_location,
-            faculty: ev.faculty,
-            venue_name: ev.venue_name.clone(),
-            audience_type: ev.audience_type,
-            start_at: ev.start_at,
-            end_at: ev.end_at,
-            status: ev.status,
-            organizer: PublicOrganizerSummary::from(org),
-            min_price_idr,
-            has_free_tier,
-            available_quota,
-            tiers,
-        });
+        events.push(to_public_event_card(ev));
     }
 
     Ok(inertia::render(
@@ -327,4 +334,119 @@ pub async fn show(mut event: Event, request: Request) -> laravel::Result<Page> {
             options => unesa_reference_options(),
         },
     ))
+}
+
+fn escape_ics_text(input: &str) -> String {
+    let normalized = input.replace("\r\n", "\n").replace('\r', "\n");
+    let mut out = String::with_capacity(normalized.len() + 16);
+    for ch in normalized.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            ';' => out.push_str("\\;"),
+            ',' => out.push_str("\\,"),
+            '\n' => out.push_str("\\n"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn fold_ics_line(line: &str) -> String {
+    const MAX_OCTETS: usize = 75;
+    if line.len() <= MAX_OCTETS {
+        return line.to_string();
+    }
+
+    let mut folded = String::with_capacity(line.len() + 16);
+    let mut current_bytes = 0usize;
+    let mut first_segment = true;
+
+    for ch in line.chars() {
+        let ch_len = ch.len_utf8();
+        let limit = if first_segment { MAX_OCTETS } else { MAX_OCTETS - 1 };
+        if current_bytes + ch_len > limit && current_bytes > 0 {
+            folded.push_str("\r\n ");
+            current_bytes = 0;
+            first_segment = false;
+        }
+        folded.push(ch);
+        current_bytes += ch_len;
+    }
+
+    folded
+}
+
+/// Exports a public/closed event as an RFC 5545 `.ics` calendar file (`GET /events/{event}/calendar.ics`).
+pub async fn calendar_ics(mut event: Event) -> laravel::Result<Response> {
+    event.load(Event::organizer).await?;
+
+    if !matches!(event.status, EventStatus::Published | EventStatus::Closed) {
+        return Err(laravel::abort(404));
+    }
+
+    let org: &Organizer = &event.organizer;
+    if !matches!(org.status, OrganizerStatus::Approved | OrganizerStatus::Suspended) {
+        return Err(laravel::abort(404));
+    }
+
+    let dtstamp = laravel::now().timestamp().strftime("%Y%m%dT%H%M%SZ").to_string();
+    let dtstart = event.start_at.strftime("%Y%m%dT%H%M%SZ").to_string();
+    let dtend = event.end_at.strftime("%Y%m%dT%H%M%SZ").to_string();
+    let location = format!("{}, {}", event.venue_name, event.campus_location.label());
+    let description = format!(
+        "{}\n\nPenyelenggara: {}\n\n{}",
+        event.summary, org.name, event.description
+    );
+    let event_url = route!(show, &event)?;
+
+    let lines = [
+        "BEGIN:VCALENDAR".to_string(),
+        "VERSION:2.0".to_string(),
+        "PRODID:-//Nesavent//Agenda Kampus UNESA//ID".to_string(),
+        "CALSCALE:GREGORIAN".to_string(),
+        "METHOD:PUBLISH".to_string(),
+        "BEGIN:VEVENT".to_string(),
+        format!("UID:event-{}@nesavent.id", event.id),
+        format!("DTSTAMP:{dtstamp}"),
+        format!("DTSTART:{dtstart}"),
+        format!("DTEND:{dtend}"),
+        format!("SUMMARY:{}", escape_ics_text(&event.title)),
+        format!("DESCRIPTION:{}", escape_ics_text(&description)),
+        format!("LOCATION:{}", escape_ics_text(&location)),
+        format!("URL:{event_url}"),
+        "END:VEVENT".to_string(),
+        "END:VCALENDAR".to_string(),
+    ];
+
+    let mut payload = lines
+        .iter()
+        .map(|line| fold_ics_line(line))
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    payload.push_str("\r\n");
+
+    let safe_slug: String = event
+        .slug
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let filename = if safe_slug.is_empty() {
+        "event".to_string()
+    } else {
+        safe_slug
+    };
+
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/calendar; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}.ics\""),
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+        payload,
+    )
+        .into_response())
 }

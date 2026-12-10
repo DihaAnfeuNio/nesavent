@@ -7,6 +7,7 @@ pub mod my_tickets;
 pub mod organizer_application;
 pub mod organizer_events;
 pub mod organizer_team;
+pub mod organizers;
 pub mod profile;
 pub mod promo_codes;
 pub mod verification;

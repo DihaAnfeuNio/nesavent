@@ -17,14 +17,17 @@ function formatPriceLabel(minPriceIdr: number | null): string {
     return `Mulai ${formatRupiah(minPriceIdr)}`;
 }
 
-function formatQuotaInfo(availableQuota: number): { label: string; className: string } {
-    if (availableQuota <= 0) {
+function formatQuotaInfo(event: PublicEventCard): { label: string; className: string } {
+    if (event.status === 'closed') {
+        return { label: 'Penjualan ditutup', className: 'font-semibold text-amber-800' };
+    }
+    if (event.available_quota <= 0) {
         return { label: 'Kuota habis', className: 'font-semibold text-destructive' };
     }
-    if (availableQuota <= 20) {
-        return { label: `Sisa ${availableQuota} tiket`, className: 'font-semibold text-amber-800' };
+    if (event.available_quota <= 20) {
+        return { label: `Sisa ${event.available_quota} tiket`, className: 'font-semibold text-amber-800' };
     }
-    return { label: `Sisa ${availableQuota} kuota`, className: 'font-medium text-muted-foreground' };
+    return { label: `Sisa ${event.available_quota} kuota`, className: 'font-medium text-muted-foreground' };
 }
 
 function formatFacultyCode(faculty: Faculty): string {
@@ -114,20 +117,72 @@ function EventPoster({
 
 export function EventCard({ event, priority = false }: { event: PublicEventCard; priority?: boolean }) {
     const priceLabel = formatPriceLabel(event.min_price_idr);
-    const quota = formatQuotaInfo(event.available_quota);
+    const quota = formatQuotaInfo(event);
 
     return (
-        <Link
-            href={`/events/${event.slug}`}
-            className="group flex h-full flex-col rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
-        >
-            <article className="flex h-full flex-col">
-                <EventPoster event={event} priority={priority} />
+        <article className="group relative flex h-full flex-col rounded-xl">
+            <EventPoster event={event} priority={priority} />
 
-                <div className="mt-3.5 flex flex-1 flex-col">
-                    <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-unesa-navy tabular-nums">
-                            {formatCompactDateTimeId(event.start_at)}
+            <div className="mt-3.5 flex flex-1 flex-col">
+                <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-unesa-navy tabular-nums">
+                        {formatCompactDateTimeId(event.start_at)}
+                    </span>
+                    {event.audience_type === 'unesa_only' && (
+                        <span className="shrink-0 rounded-sm bg-unesa-gold-soft px-2 py-0.5 text-[11px] font-bold text-accent-foreground">
+                            Civitas UNESA
+                        </span>
+                    )}
+                </div>
+
+                <h2 className="mt-1.5 line-clamp-2 text-[17px] leading-snug font-bold tracking-tight text-foreground transition-colors group-hover:text-primary">
+                    <Link
+                        href={`/events/${event.slug}`}
+                        className="rounded-sm after:absolute after:inset-0 after:z-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+                    >
+                        {event.title}
+                    </Link>
+                </h2>
+
+                <p className="mt-1.5 truncate text-xs text-muted-foreground">
+                    {CAMPUS_SHORT_LABELS[event.campus_location]} · {event.venue_name}
+                </p>
+                <p className="relative z-10 mt-1 truncate text-xs text-muted-foreground">
+                    Oleh{' '}
+                    <Link
+                        href={`/organizers/${event.organizer.slug}`}
+                        className="inline-flex min-h-11 items-center rounded-sm font-medium text-foreground/85 hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-0"
+                    >
+                        {event.organizer.name}
+                    </Link>
+                </p>
+
+                <div className="mt-auto pt-4">
+                    <div className="flex items-baseline justify-between gap-3 border-t border-border/80 pt-3">
+                        <span className="text-sm font-extrabold text-unesa-navy tabular-nums">{priceLabel}</span>
+                        <span className={`text-xs tabular-nums ${quota.className}`}>{quota.label}</span>
+                    </div>
+                </div>
+            </div>
+        </article>
+    );
+}
+
+export function FeaturedEventCard({ event }: { event: PublicEventCard }) {
+    const priceLabel = formatPriceLabel(event.min_price_idr);
+    const quota = formatQuotaInfo(event);
+
+    return (
+        <article className="group relative grid grid-cols-1 overflow-hidden rounded-2xl border border-border bg-card shadow-2xs transition-[border-color,box-shadow] duration-200 hover:border-primary/40 hover:shadow-sm lg:grid-cols-12">
+            <div className="lg:col-span-6 xl:col-span-7">
+                <EventPoster event={event} priority featured />
+            </div>
+
+            <div className="flex flex-col justify-between p-5 sm:p-7 lg:col-span-6 xl:col-span-5">
+                <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold tracking-wider text-unesa-navy uppercase">
+                            Agenda Terdekat · {CATEGORY_LABELS[event.category] ?? event.category}
                         </span>
                         {event.audience_type === 'unesa_only' && (
                             <span className="shrink-0 rounded-sm bg-unesa-gold-soft px-2 py-0.5 text-[11px] font-bold text-accent-foreground">
@@ -136,99 +191,59 @@ export function EventCard({ event, priority = false }: { event: PublicEventCard;
                         )}
                     </div>
 
-                    <h2 className="mt-1.5 line-clamp-2 text-[17px] leading-snug font-bold tracking-tight text-foreground transition-colors group-hover:text-primary">
-                        {event.title}
+                    <h2 className="mt-2.5 text-xl leading-snug font-extrabold tracking-tight text-foreground transition-colors group-hover:text-primary sm:text-2xl">
+                        <Link
+                            href={`/events/${event.slug}`}
+                            className="rounded-sm after:absolute after:inset-0 after:z-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+                        >
+                            {event.title}
+                        </Link>
                     </h2>
 
-                    <p className="mt-1.5 truncate text-xs text-muted-foreground">
-                        {CAMPUS_SHORT_LABELS[event.campus_location]} · {event.venue_name}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        Oleh <span className="font-medium text-foreground/85">{event.organizer.name}</span>
-                    </p>
+                    <p className="mt-2.5 line-clamp-2 text-sm leading-relaxed text-muted-foreground">{event.summary}</p>
 
-                    <div className="mt-auto pt-4">
-                        <div className="flex items-baseline justify-between gap-3 border-t border-border/80 pt-3">
-                            <span className="text-sm font-extrabold text-unesa-navy tabular-nums">{priceLabel}</span>
-                            <span className={`text-xs tabular-nums ${quota.className}`}>{quota.label}</span>
+                    <dl className="mt-4 flex flex-col gap-1 text-xs text-muted-foreground">
+                        <div className="flex gap-1.5">
+                            <dt className="sr-only">Jadwal</dt>
+                            <dd className="text-sm font-semibold text-foreground tabular-nums">
+                                {formatCompactDateTimeId(event.start_at)}
+                            </dd>
                         </div>
-                    </div>
-                </div>
-            </article>
-        </Link>
-    );
-}
-
-export function FeaturedEventCard({ event }: { event: PublicEventCard }) {
-    const priceLabel = formatPriceLabel(event.min_price_idr);
-    const quota = formatQuotaInfo(event.available_quota);
-
-    return (
-        <Link
-            href={`/events/${event.slug}`}
-            className="group block rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
-        >
-            <article className="grid grid-cols-1 overflow-hidden rounded-2xl border border-border bg-card shadow-2xs transition-[border-color,box-shadow] duration-200 group-hover:border-primary/40 group-hover:shadow-sm lg:grid-cols-12">
-                <div className="lg:col-span-6 xl:col-span-7">
-                    <EventPoster event={event} priority featured />
+                        <div className="flex gap-1.5">
+                            <dt className="sr-only">Lokasi</dt>
+                            <dd className="truncate">
+                                {CAMPUS_LABELS[event.campus_location]} · {event.venue_name}
+                            </dd>
+                        </div>
+                        <div className="relative z-10 flex gap-1.5">
+                            <dt className="sr-only">Penyelenggara</dt>
+                            <dd className="truncate">
+                                Penyelenggara:{' '}
+                                <Link
+                                    href={`/organizers/${event.organizer.slug}`}
+                                    className="inline-flex min-h-11 items-center rounded-sm font-semibold text-foreground hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-0"
+                                >
+                                    {event.organizer.name}
+                                </Link>
+                            </dd>
+                        </div>
+                    </dl>
                 </div>
 
-                <div className="flex flex-col justify-between p-5 sm:p-7 lg:col-span-6 xl:col-span-5">
-                    <div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-bold tracking-wider text-unesa-navy uppercase">
-                                Agenda Terdekat · {CATEGORY_LABELS[event.category] ?? event.category}
-                            </span>
-                            {event.audience_type === 'unesa_only' && (
-                                <span className="shrink-0 rounded-sm bg-unesa-gold-soft px-2 py-0.5 text-[11px] font-bold text-accent-foreground">
-                                    Civitas UNESA
-                                </span>
-                            )}
-                        </div>
-
-                        <h2 className="mt-2.5 text-xl leading-snug font-extrabold tracking-tight text-foreground transition-colors group-hover:text-primary sm:text-2xl">
-                            {event.title}
-                        </h2>
-
-                        <p className="mt-2.5 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
-                            {event.summary}
-                        </p>
-
-                        <dl className="mt-4 flex flex-col gap-1 text-xs text-muted-foreground">
-                            <div className="flex gap-1.5">
-                                <dt className="sr-only">Jadwal</dt>
-                                <dd className="text-sm font-semibold text-foreground tabular-nums">
-                                    {formatCompactDateTimeId(event.start_at)}
-                                </dd>
-                            </div>
-                            <div className="flex gap-1.5">
-                                <dt className="sr-only">Lokasi</dt>
-                                <dd className="truncate">
-                                    {CAMPUS_LABELS[event.campus_location]} · {event.venue_name}
-                                </dd>
-                            </div>
-                            <div className="flex gap-1.5">
-                                <dt className="sr-only">Penyelenggara</dt>
-                                <dd className="truncate">Penyelenggara: {event.organizer.name}</dd>
-                            </div>
-                        </dl>
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
+                    <div className="flex flex-col">
+                        <span className="text-base font-extrabold text-unesa-navy tabular-nums">{priceLabel}</span>
+                        <span className={`text-xs tabular-nums ${quota.className}`}>{quota.label}</span>
                     </div>
-
-                    <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-4">
-                        <div className="flex flex-col">
-                            <span className="text-base font-extrabold text-unesa-navy tabular-nums">{priceLabel}</span>
-                            <span className={`text-xs tabular-nums ${quota.className}`}>{quota.label}</span>
-                        </div>
-                        <span className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-unesa-gold px-4 text-sm font-semibold text-slate-950 transition-colors group-hover:bg-amber-500">
-                            Lihat Tiket
-                            <ArrowRight
-                                className="size-4 transition-transform group-hover:translate-x-0.5"
-                                aria-hidden="true"
-                            />
-                        </span>
-                    </div>
+                    <span className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-unesa-gold px-4 text-sm font-semibold text-slate-950 transition-colors group-hover:bg-amber-500">
+                        Lihat Tiket
+                        <ArrowRight
+                            className="size-4 transition-transform group-hover:translate-x-0.5"
+                            aria-hidden="true"
+                        />
+                    </span>
                 </div>
-            </article>
-        </Link>
+            </div>
+        </article>
     );
 }
