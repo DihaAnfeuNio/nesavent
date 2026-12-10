@@ -1,5 +1,6 @@
 use app::domain::unesa::{CampusLocation, Faculty, OrgType, OrganizerStatus, UserRole};
 use app::models::{Event, Order, Organizer, TicketTier, User};
+use laravel::auth::social::{self, Provider};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -55,107 +56,58 @@ async fn profile_organizer_admin_shared_inertia_auth_props_include_user_and_orga
 
 #[laravel::test]
 async fn profile_organizer_admin_auth_register_login_and_logout_flows_work(app: Application) -> laravel::Result<()> {
-    // GET /login & GET /register render expected Inertia pages for guests
+    // GET /login renders Auth/Login Inertia page for guests
     let login_page = app.get("/login").await.assert_ok().assert_inertia();
     assert_eq!(login_page.page().component, "Auth/Login");
+    login_page.has("google_configured").has("is_debug");
 
-    let register_page = app.get("/register").await.assert_ok().assert_inertia();
-    assert_eq!(register_page.page().component, "Auth/Register");
-    register_page
-        .has("options.campuses")
-        .has("options.faculties")
-        .has("options.org_types");
+    // Legacy /register endpoints are removed
+    app.get("/register").await.assert_not_found();
 
-    // Invalid NIM during registration returns 422
-    app.post("/register")
-        .json(json!({
-            "name": "Mahasiswa Baru",
-            "email": "maba@gmail.com",
-            "password": "password123",
-            "password_confirmation": "password123",
-            "nim": "abc123",
-            "faculty": "FT",
-            "study_program": "S1 Teknik Informatika",
-            "campus": "ketintang",
-        }))
-        .await
-        .assert_unprocessable()
-        .assert_invalid(&["nim"]);
+    // Google OAuth callback creates user with role=user, logs in, and redirects to /
+    let social = social::fake().with(
+        Provider::GOOGLE,
+        social::User::fake("google-nadia-01")
+            .name("Nadia Putri")
+            .verified_email("Nadia.Putri@mhs.unesa.ac.id"),
+    );
+    app.get("/auth/google/redirect").await.assert_redirect();
+    social.assert_redirected(Provider::GOOGLE);
 
-    // Valid registration creates user with role=user, logs in, and redirects to /
-    let reg_response = app
-        .post("/register")
-        .form([
-            ("name", "Nadia Putri"),
-            ("email", "Nadia.Putri@mhs.unesa.ac.id"),
-            ("password", "password123"),
-            ("password_confirmation", "password123"),
-            ("nim", "24051204015"),
-            ("faculty", "FT"),
-            ("study_program", "S1 Teknik Informatika"),
-            ("campus", "ketintang"),
-        ])
-        .await;
-
-    reg_response.assert_redirect_to("/").assert_authenticated();
+    let oauth_response = app.get("/auth/google/callback").await;
+    oauth_response.assert_redirect_to("/").assert_authenticated();
 
     let registered = User::first_where(User::email.eq("nadia.putri@mhs.unesa.ac.id"))
         .await?
-        .expect("registered user must exist");
+        .expect("google user must exist");
     assert_eq!(registered.role, UserRole::User);
-    assert_eq!(registered.nim.as_deref(), Some("24051204015"));
-    assert_eq!(registered.faculty, Some(Faculty::FT));
-    assert_eq!(registered.campus, Some(CampusLocation::Ketintang));
     assert!(registered.is_unesa_eligible());
 
-    // Authenticated user visiting /login or /register redirects to /
+    // Authenticated user visiting /login redirects to /
     app.get("/login")
-        .with_cookies_from(&reg_response)
+        .with_cookies_from(&oauth_response)
         .await
         .assert_redirect_to("/");
 
     // Logout clears auth session and redirects to /
-    let logout_response = app.post("/logout").with_cookies_from(&reg_response).await;
+    let logout_response = app.post("/logout").with_cookies_from(&oauth_response).await;
     logout_response.assert_redirect_to("/").assert_guest();
 
     // Protected route redirects guest to /login and remembers intended URL
-    app.get("/profile/unesa")
-        .with_cookies_from(&logout_response)
-        .await
-        .assert_redirect_to("/login");
-
-    // Wrong password returns 422 on email and stays guest
-    app.post("/login")
-        .json(json!({
-            "email": "nadia.putri@mhs.unesa.ac.id",
-            "password": "salah-password",
-        }))
-        .await
-        .assert_unprocessable()
-        .assert_invalid(&["email"])
-        .assert_guest();
-
-    // Valid login succeeds and redirects to /
-    let login_response = app
-        .post("/login")
-        .form([
-            ("email", "nadia.putri@mhs.unesa.ac.id"),
-            ("password", "password123"),
-            ("remember", "1"),
-        ])
-        .await;
-    login_response
-        .assert_redirect_to("/")
-        .assert_authenticated_as(&registered);
-
-    // Intended URL redirect after visiting protected route as guest
-    let guarded = app.get("/profile/unesa").await;
+    let guarded = app.get("/profile/unesa").with_cookies_from(&logout_response).await;
     guarded.assert_redirect_to("/login");
-    app.post("/login")
+
+    let _social_relogin = social::fake().with(
+        Provider::GOOGLE,
+        social::User::fake("google-nadia-01")
+            .name("Nadia Putri")
+            .verified_email("nadia.putri@mhs.unesa.ac.id"),
+    );
+    app.get("/auth/google/callback")
         .with_cookies_from(&guarded)
-        .form([("email", "nadia.putri@mhs.unesa.ac.id"), ("password", "password123")])
         .await
-        .assert_redirect_to("/profile/unesa");
+        .assert_redirect_to("/profile/unesa")
+        .assert_authenticated_as(&registered);
 
     Ok(())
 }
@@ -174,7 +126,6 @@ async fn profile_organizer_admin_unesa_profile_updates_persist_and_reject_invali
     let user = create!(User {
         name: "Budi Santoso",
         email: "budi.umum@gmail.com",
-        password: "password",
         role: UserRole::User,
     })
     .await?;

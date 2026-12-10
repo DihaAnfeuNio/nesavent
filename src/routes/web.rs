@@ -24,12 +24,11 @@ pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", auth::show_login);
         route
-            .post("/login", auth::login)
-            .middleware(Throttle::per_minute(10).bucket("auth-login"));
-        route.get("/register", auth::show_register);
+            .get("/auth/google/redirect", auth::google_redirect)
+            .middleware(Throttle::per_minute(20).bucket("auth-google-redirect"));
         route
-            .post("/register", auth::register)
-            .middleware(Throttle::per_minute(10).bucket("auth-register"));
+            .get("/auth/google/callback", auth::google_callback)
+            .middleware(Throttle::per_minute(20).bucket("auth-google-callback"));
     });
 
     route.middleware(Authenticate).group(|route| {

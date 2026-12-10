@@ -13,6 +13,23 @@ pub struct UnesaConfig {
 }
 
 #[derive(Clone, Section)]
+pub struct GoogleOAuthConfig {
+    #[env("GOOGLE_CLIENT_ID")]
+    pub client_id: Option<String>,
+    #[env("GOOGLE_CLIENT_SECRET")]
+    pub client_secret: Option<String>,
+}
+
+impl std::fmt::Debug for GoogleOAuthConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GoogleOAuthConfig")
+            .field("client_id", &self.client_id.as_ref().map(|_| "[SET]"))
+            .field("client_secret", &self.client_secret.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
+}
+
+#[derive(Clone, Section)]
 pub struct PaymentConfig {
     #[env("PAYMENT_PROVIDER", default = "simulated_qris")]
     pub provider: String,

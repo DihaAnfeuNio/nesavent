@@ -11,11 +11,22 @@ function getUserInitials(name: string): string {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
-export function AppLayout({ title, children }: { title: string; children: React.ReactNode }) {
+export function AppLayout({
+    title,
+    hideStatusToast = false,
+    children,
+}: {
+    title: string;
+    hideStatusToast?: boolean;
+    children: React.ReactNode;
+}) {
     const page = usePage<SharedPageProps>();
     const { auth, status } = page.props;
     const flashToast =
-        (page as unknown as { flash?: { toast?: string } }).flash?.toast ?? page.props.toast ?? status ?? null;
+        (page as unknown as { flash?: { toast?: string } }).flash?.toast ??
+        page.props.toast ??
+        (hideStatusToast ? null : status) ??
+        null;
 
     const [mobileOpen, setMobileOpen] = useState(false);
     const [visibleToast, setVisibleToast] = useState<string | null>(flashToast);
@@ -183,20 +194,12 @@ export function AppLayout({ title, children }: { title: string; children: React.
                                 </button>
                             </>
                         ) : (
-                            <>
-                                <Link
-                                    href="/login"
-                                    className="inline-flex h-10 items-center rounded-lg px-3.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                >
-                                    Masuk
-                                </Link>
-                                <Link
-                                    href="/register"
-                                    className="inline-flex h-10 items-center rounded-lg bg-unesa-navy px-4 text-sm font-semibold text-white transition-colors hover:bg-unesa-navy-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                >
-                                    Daftar
-                                </Link>
-                            </>
+                            <Link
+                                href="/login"
+                                className="inline-flex h-10 items-center rounded-lg bg-unesa-navy px-4 text-sm font-semibold text-white transition-colors hover:bg-unesa-navy-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            >
+                                Masuk
+                            </Link>
                         )}
                     </div>
 
@@ -271,22 +274,13 @@ export function AppLayout({ title, children }: { title: string; children: React.
                                     </button>
                                 </div>
                             ) : (
-                                <div className="grid grid-cols-2 gap-2">
-                                    <Link
-                                        href="/login"
-                                        onClick={() => setMobileOpen(false)}
-                                        className="inline-flex h-11 items-center justify-center rounded-lg border border-border bg-card text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                    >
-                                        Masuk
-                                    </Link>
-                                    <Link
-                                        href="/register"
-                                        onClick={() => setMobileOpen(false)}
-                                        className="inline-flex h-11 items-center justify-center rounded-lg bg-unesa-navy text-sm font-semibold text-white transition-colors hover:bg-unesa-navy-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                    >
-                                        Daftar
-                                    </Link>
-                                </div>
+                                <Link
+                                    href="/login"
+                                    onClick={() => setMobileOpen(false)}
+                                    className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-unesa-navy text-sm font-semibold text-white transition-colors hover:bg-unesa-navy-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                >
+                                    Masuk
+                                </Link>
                             )}
                         </div>
                     </div>
@@ -421,24 +415,14 @@ export function AppLayout({ title, children }: { title: string; children: React.
                                         )}
                                     </>
                                 ) : (
-                                    <>
-                                        <li>
-                                            <Link
-                                                href="/login"
-                                                className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
-                                            >
-                                                Masuk Akun
-                                            </Link>
-                                        </li>
-                                        <li>
-                                            <Link
-                                                href="/register"
-                                                className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
-                                            >
-                                                Daftar Akun
-                                            </Link>
-                                        </li>
-                                    </>
+                                    <li>
+                                        <Link
+                                            href="/login"
+                                            className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                        >
+                                            Masuk Akun
+                                        </Link>
+                                    </li>
                                 )}
                             </ul>
                         </div>

@@ -39,25 +39,21 @@ async fn strict_unesa_verification_blocks_unverified_domain_email_until_signed_l
         .create()
         .await?;
 
-    // Registration sends initial verification email and keeps email_verified_at = None
-    let reg_resp = app
-        .post("/register")
-        .form([
-            ("name", "Siti Rahma"),
-            ("email", "siti.rahma@mhs.unesa.ac.id"),
-            ("password", "password123"),
-            ("password_confirmation", "password123"),
-        ])
-        .await;
-    reg_resp.assert_redirect_to("/").assert_authenticated();
+    // Unverified user created without Google verification triggers initial verification email via resend endpoint
+    let unverified_user = User::factory()
+        .unverified()
+        .state(|u, _| u.name("Siti Rahma").email("siti.rahma@mhs.unesa.ac.id"))
+        .create()
+        .await?;
+    app.post("/email/verification-notification")
+        .acting_as(&unverified_user)
+        .await
+        .assert_redirect();
 
     let initial_emails = mail.queued::<VerificationEmail>();
     assert_eq!(initial_emails.len(), 1);
     let initial_link = initial_emails[0].mailable().url.clone();
 
-    let unverified_user = User::first_where(User::email.eq("siti.rahma@mhs.unesa.ac.id"))
-        .await?
-        .expect("registered user must exist");
     assert!(!unverified_user.has_verified_email());
     assert!(!unverified_user.is_unesa_eligible());
 

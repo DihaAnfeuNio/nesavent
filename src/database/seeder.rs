@@ -42,7 +42,6 @@ pub async fn seed_dev_data() -> laravel::Result<()> {
         create!(User {
             name: "Admin Nesavent UNESA",
             email_verified_at: Some(verified_at),
-            password: "password",
             role: UserRole::Admin,
             ..
         }),
@@ -54,7 +53,6 @@ pub async fn seed_dev_data() -> laravel::Result<()> {
         create!(User {
             name: "Pengurus BEM FT UNESA",
             email_verified_at: Some(verified_at),
-            password: "password",
             role: UserRole::User,
             faculty: Some(Faculty::FT),
             campus: Some(CampusLocation::Ketintang),
@@ -68,7 +66,6 @@ pub async fn seed_dev_data() -> laravel::Result<()> {
         create!(User {
             name: "Pengurus UKM Tari & Seni UNESA",
             email_verified_at: Some(verified_at),
-            password: "password",
             role: UserRole::User,
             faculty: Some(Faculty::LINTAS_FAKULTAS),
             campus: Some(CampusLocation::LidahWetan),
@@ -82,7 +79,6 @@ pub async fn seed_dev_data() -> laravel::Result<()> {
         create!(User {
             name: "Raka Pratama Putra",
             email_verified_at: Some(verified_at),
-            password: "password",
             role: UserRole::User,
             nim: Some("23051204001".to_string()),
             faculty: Some(Faculty::FT),

@@ -1,3 +1,4 @@
+use laravel::auth::social::Provider;
 use laravel::auth::{Authenticatable, MustVerifyEmail, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::mail::Address;
@@ -16,9 +17,13 @@ pub struct User {
     pub email: String,
     pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
-    pub password: PasswordHash,
+    pub password: Option<PasswordHash>,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    #[serde(skip)]
+    pub provider: Option<Provider>,
+    #[serde(skip)]
+    pub provider_id: Option<String>,
     #[default]
     pub role: UserRole,
     pub nim: Option<String>,
@@ -74,7 +79,6 @@ impl UserFactory {
             name: fake.name(),
             email: fake.unique().email(),
             email_verified_at: laravel::now(),
-            password: "password",
             role: UserRole::User,
         })
     }

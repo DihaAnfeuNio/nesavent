@@ -1,5 +1,6 @@
 use app::domain::unesa::OrderStatus;
 use app::models::{Event, Order, Organizer, TicketTier, User};
+use laravel::auth::social::{self, Provider};
 use laravel::rate_limit::TooManyAttempts;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -8,22 +9,19 @@ use laravel::time::ToSpan;
 async fn rate_limit_throttles_login_and_checkout_bursts_and_recovers_after_window(
     app: Application,
 ) -> laravel::Result<()> {
-    // 10 login attempts per minute allowed before throttling
-    for _ in 0..10 {
-        app.post("/login")
-            .json(json!({
-                "email": "bukan-user@example.com",
-                "password": "salah-password"
-            }))
-            .await
-            .assert_unprocessable();
+    let _social = social::fake().with(
+        Provider::GOOGLE,
+        social::User::fake("google-throttle-1")
+            .name("User Throttle")
+            .verified_email("throttle@mhs.unesa.ac.id"),
+    );
+
+    // 20 Google OAuth redirect attempts per minute allowed before throttling
+    for _ in 0..20 {
+        app.get("/auth/google/redirect").await.assert_redirect();
     }
 
-    app.post("/login")
-        .json(json!({
-            "email": "bukan-user@example.com",
-            "password": "salah-password"
-        }))
+    app.get("/auth/google/redirect")
         .await
         .assert_status(429)
         .assert_header("x-ratelimit-remaining", "0")
@@ -31,13 +29,7 @@ async fn rate_limit_throttles_login_and_checkout_bursts_and_recovers_after_windo
 
     app.travel(2.minutes());
 
-    app.post("/login")
-        .json(json!({
-            "email": "bukan-user@example.com",
-            "password": "salah-password"
-        }))
-        .await
-        .assert_unprocessable();
+    app.get("/auth/google/redirect").await.assert_redirect();
 
     // 10 checkout attempts per minute allowed per authenticated user
     let owner = User::factory().unesa_student().create().await?;

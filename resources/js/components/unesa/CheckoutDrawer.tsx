@@ -244,18 +244,12 @@ export function CheckoutDrawer({
                                 <div className="flex flex-col gap-2">
                                     <AlertTitle>Masuk untuk Memesan Tiket</AlertTitle>
                                     <AlertDescription>
-                                        Silakan masuk atau daftar akun Nesavent terlebih dahulu untuk memesan tiket atau
+                                        Silakan masuk dengan akun Google terlebih dahulu untuk memesan tiket atau
                                         bergabung ke waitlist.
                                     </AlertDescription>
-                                    <div className="flex flex-wrap gap-2 pt-1">
+                                    <div className="pt-1">
                                         <Link href="/login" className={buttonVariants({ size: 'sm' })}>
-                                            Masuk
-                                        </Link>
-                                        <Link
-                                            href="/register"
-                                            className={buttonVariants({ variant: 'outline', size: 'sm' })}
-                                        >
-                                            Daftar Akun
+                                            Masuk dengan Google
                                         </Link>
                                     </div>
                                 </div>

@@ -5,7 +5,6 @@ use app::domain::unesa::{
 };
 use app::models::{Event, Order, OrderAttendee, Organizer, Ticket, TicketTier, User};
 use laravel::db;
-use laravel::hash;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -124,7 +123,6 @@ async fn domain_and_schema_tables_indexes_and_ticket_tier_check_constraints(_app
     let plain_user = create!(User {
         name: "Tamu Umum",
         email: "tamu.default@example.com",
-        password: "password",
     })
     .await?;
     assert_eq!(plain_user.role, UserRole::User);
@@ -403,7 +401,8 @@ async fn domain_and_schema_dev_seeder_is_idempotent_and_seeds_unesa_ecosystem(
         .await?
         .expect("seeded admin must exist");
     assert!(admin.is_admin());
-    assert!(hash::check("password", &admin.password).await);
+    assert!(admin.password.is_none());
+    assert!(admin.email_verified_at.is_some());
 
     let student = User::query()
         .filter(User::email.eq("mahasiswa@mhs.unesa.ac.id"))
@@ -411,7 +410,8 @@ async fn domain_and_schema_dev_seeder_is_idempotent_and_seeds_unesa_ecosystem(
         .await?
         .expect("seeded UNESA student must exist");
     assert_eq!(student.role, UserRole::User);
-    assert!(hash::check("password", &student.password).await);
+    assert!(student.password.is_none());
+    assert!(student.email_verified_at.is_some());
     assert!(is_valid_nim(student.nim.as_deref().unwrap_or_default()));
     assert_eq!(student.faculty, Some(Faculty::FT));
     assert_eq!(student.campus, Some(CampusLocation::Ketintang));
