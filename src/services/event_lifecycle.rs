@@ -14,6 +14,7 @@ use crate::services::db_tx::with_write_tx;
 use crate::workflows::{OrderHoldResolution, hold_token};
 
 pub const MAX_POSTER_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_CERT_BG_BYTES: usize = 3 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error, Status)]
 pub enum LifecycleError {
@@ -163,6 +164,93 @@ pub async fn validate_and_store_poster(file: &UploadedFile) -> Result<String, Up
 
     let filename = format!("{}.{}", laravel::str::uuid7(), kind.ext());
     let path = format!("posters/{filename}");
+    storage::disk("public")?.put(&path, bytes).await?;
+
+    Ok(path)
+}
+
+/// Parses `(width, height, components)` from JPEG SOF markers without external image crates.
+pub fn parse_jpeg_info(bytes: &[u8]) -> Option<(u32, u32, u8)> {
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+
+    let mut pos = 2usize;
+    while pos < bytes.len() {
+        while pos < bytes.len() && bytes[pos] == 0xFF {
+            pos += 1;
+        }
+        if pos >= bytes.len() {
+            break;
+        }
+
+        let marker = bytes[pos];
+        pos += 1;
+
+        if matches!(marker, 0x00 | 0x01 | 0xD0..=0xD8) {
+            continue;
+        }
+        if marker == 0xD9 {
+            break;
+        }
+
+        if pos + 2 > bytes.len() {
+            break;
+        }
+        let seg_len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
+        if seg_len < 2 || pos + seg_len > bytes.len() {
+            break;
+        }
+
+        if matches!(marker, 0xC0..=0xC2) && seg_len >= 8 {
+            let height = u16::from_be_bytes([bytes[pos + 3], bytes[pos + 4]]) as u32;
+            let width = u16::from_be_bytes([bytes[pos + 5], bytes[pos + 6]]) as u32;
+            let components = bytes[pos + 7];
+            if width > 0 && height > 0 {
+                return Some((width, height, components));
+            }
+            return None;
+        }
+
+        pos += seg_len;
+    }
+
+    None
+}
+
+/// Parses `(width, height)` from a JPEG byte slice.
+pub fn parse_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    parse_jpeg_info(bytes).map(|(w, h, _)| (w, h))
+}
+
+/// Validates a custom certificate JPEG background (<= 3 MB, 400..=4000 px) and stores it under `certificates/`.
+pub async fn validate_and_store_certificate_bg(file: &UploadedFile) -> Result<String, UploadError> {
+    let bytes = file.bytes().await?;
+    if bytes.is_empty() {
+        return Err(UploadError::InvalidPoster(
+            "File latar e-sertifikat tidak boleh kosong.".into(),
+        ));
+    }
+    if bytes.len() > MAX_CERT_BG_BYTES {
+        return Err(UploadError::InvalidPoster(
+            "Ukuran latar e-sertifikat maksimal 3 MB.".into(),
+        ));
+    }
+
+    let Some((width, height, components)) = parse_jpeg_info(&bytes) else {
+        return Err(UploadError::InvalidPoster(
+            "Latar e-sertifikat harus berupa file JPEG yang valid.".into(),
+        ));
+    };
+
+    if !(400..=4000).contains(&width) || !(400..=4000).contains(&height) || !matches!(components, 1 | 3) {
+        return Err(UploadError::InvalidPoster(
+            "Resolusi latar e-sertifikat harus antara 400x400 hingga 4000x4000 piksel (RGB/Grayscale JPEG).".into(),
+        ));
+    }
+
+    let filename = format!("{}.jpg", laravel::str::uuid7());
+    let path = format!("certificates/{filename}");
     storage::disk("public")?.put(&path, bytes).await?;
 
     Ok(path)

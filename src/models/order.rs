@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::{Dates, Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
@@ -9,6 +11,8 @@ use crate::models::{Event, PromoCode, Ticket, TicketTier, User};
 pub struct OrderAttendee {
     pub name: String,
     pub nim: Option<String>,
+    #[serde(default)]
+    pub custom_answers: BTreeMap<String, String>,
 }
 
 #[model(route_key = "order_code")]
@@ -62,6 +66,7 @@ impl OrderFactory {
         let attendees_json = serde_json::to_string(&[OrderAttendee {
             name: fake.name(),
             nim: None,
+            custom_answers: BTreeMap::new(),
         }])
         .unwrap_or_else(|_| "[]".to_string());
 

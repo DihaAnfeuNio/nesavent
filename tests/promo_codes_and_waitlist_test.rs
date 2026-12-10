@@ -572,6 +572,7 @@ async fn promo_code_five_way_concurrency_and_restore_on_cancel_and_expiry_work()
                                 attendees: vec![OrderAttendee {
                                     name: format!("Peserta {user_id}"),
                                     nim: None,
+                                    custom_answers: Default::default(),
                                 }],
                                 promo_code: Some("ONCEONLY".to_string()),
                                 now: laravel::now().timestamp(),
@@ -623,6 +624,7 @@ async fn promo_code_five_way_concurrency_and_restore_on_cancel_and_expiry_work()
                 attendees: vec![OrderAttendee {
                     name: "Second Buyer".into(),
                     nim: None,
+                    custom_answers: Default::default(),
                 }],
                 promo_code: Some("onceonly".to_string()),
                 now: laravel::now().timestamp(),

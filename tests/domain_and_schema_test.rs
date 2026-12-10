@@ -269,6 +269,7 @@ async fn domain_and_schema_models_eager_loading_and_enum_roundtrip(_app: Applica
     let attendees_json = serde_json::to_string(&[OrderAttendee {
         name: buyer.name.clone(),
         nim: buyer.nim.clone(),
+        custom_answers: Default::default(),
     }])
     .expect("serialize attendees");
     let order = Order::factory()

@@ -96,13 +96,22 @@ async fn public_organizer_directory_lists_only_approved_and_filters_by_campus_ty
         .await
         .assert_ok()
         .assert_inertia();
-    assert_eq!(organizer_slugs(&by_campus.page().props), vec![org_approved_fip.slug.clone()]);
+    assert_eq!(
+        organizer_slugs(&by_campus.page().props),
+        vec![org_approved_fip.slug.clone()]
+    );
 
     let by_type = app.get("/organizers?org_type=hima").await.assert_ok().assert_inertia();
-    assert_eq!(organizer_slugs(&by_type.page().props), vec![org_approved_ft.slug.clone()]);
+    assert_eq!(
+        organizer_slugs(&by_type.page().props),
+        vec![org_approved_ft.slug.clone()]
+    );
 
     let by_faculty = app.get("/organizers?faculty=FT").await.assert_ok().assert_inertia();
-    assert_eq!(organizer_slugs(&by_faculty.page().props), vec![org_approved_ft.slug.clone()]);
+    assert_eq!(
+        organizer_slugs(&by_faculty.page().props),
+        vec![org_approved_ft.slug.clone()]
+    );
 
     let by_q = app.get("/organizers?q=tari").await.assert_ok().assert_inertia();
     assert_eq!(organizer_slugs(&by_q.page().props), vec![org_approved_fip.slug.clone()]);
@@ -111,9 +120,7 @@ async fn public_organizer_directory_lists_only_approved_and_filters_by_campus_ty
 }
 
 #[laravel::test]
-async fn public_calendar_returns_month_events_and_filters_by_month_and_campus(
-    app: Application,
-) -> laravel::Result<()> {
+async fn public_calendar_returns_month_events_and_filters_by_month_and_campus(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     let approved_org = Organizer::factory().approved().create().await?;
     let suspended_org = Organizer::factory().suspended().create().await?;
@@ -186,19 +193,11 @@ async fn public_calendar_returns_month_events_and_filters_by_month_and_campus(
     Event::factory()
         .for_(Event::organizer, &suspended_org)
         .published()
-        .state(move |e, _| {
-            e.slug("suspended-januari")
-                .start_at(jan_start)
-                .end_at(jan_end)
-        })
+        .state(move |e, _| e.slug("suspended-januari").start_at(jan_start).end_at(jan_end))
         .create()
         .await?;
 
-    let jan_page = app
-        .get("/calendar?month=2027-01")
-        .await
-        .assert_ok()
-        .assert_inertia();
+    let jan_page = app.get("/calendar?month=2027-01").await.assert_ok().assert_inertia();
     assert_eq!(jan_page.page().component, "Events/Calendar");
     jan_page
         .equals("current_month", "2027-01")
@@ -222,11 +221,7 @@ async fn public_calendar_returns_month_events_and_filters_by_month_and_campus(
         .assert_inertia();
     assert_eq!(calendar_slugs(&jan_magetan.page().props), vec![ev_jan_magetan.slug]);
 
-    let feb_page = app
-        .get("/calendar?month=2027-02")
-        .await
-        .assert_ok()
-        .assert_inertia();
+    let feb_page = app.get("/calendar?month=2027-02").await.assert_ok().assert_inertia();
     assert_eq!(calendar_slugs(&feb_page.page().props), vec![ev_feb.slug]);
 
     Ok(())
@@ -237,9 +232,21 @@ async fn public_certificate_lookup_redirects_on_valid_code_and_shows_not_found_o
     app: Application,
 ) -> laravel::Result<()> {
     let owner = User::factory().unesa_student().create().await?;
-    let org = Organizer::factory().for_(Organizer::user, &owner).approved().create().await?;
-    let event = Event::factory().for_(Event::organizer, &org).published().create().await?;
-    let tier = TicketTier::factory().for_(TicketTier::event, &event).free().create().await?;
+    let org = Organizer::factory()
+        .for_(Organizer::user, &owner)
+        .approved()
+        .create()
+        .await?;
+    let event = Event::factory()
+        .for_(Event::organizer, &org)
+        .published()
+        .create()
+        .await?;
+    let tier = TicketTier::factory()
+        .for_(TicketTier::event, &event)
+        .free()
+        .create()
+        .await?;
     let buyer = User::factory().unesa_student().create().await?;
     let order = Order::factory()
         .for_(Order::user, &buyer)
@@ -288,7 +295,11 @@ async fn public_certificate_lookup_redirects_on_valid_code_and_shows_not_found_o
 #[laravel::test]
 async fn public_info_and_legal_pages_render_with_head_metadata(app: Application) -> laravel::Result<()> {
     let cases = [
-        ("/buat-event", "Pages/ForOrganizers", "Untuk Panitia & Penyelenggara | Nesavent"),
+        (
+            "/buat-event",
+            "Pages/ForOrganizers",
+            "Untuk Panitia & Penyelenggara | Nesavent",
+        ),
         ("/bantuan", "Pages/Help", "Bantuan & FAQ | Nesavent"),
         ("/tentang", "Pages/About", "Tentang Nesavent | Nesavent"),
         ("/privacy", "Pages/Privacy", "Kebijakan Privasi | Nesavent"),

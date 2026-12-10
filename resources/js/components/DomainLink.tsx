@@ -41,6 +41,8 @@ export function getTargetSide(href: string): HostSide | 'shared' {
         pathname.startsWith('/organizers/') ||
         pathname === '/certificates' ||
         pathname.startsWith('/certificates/') ||
+        pathname === '/saved' ||
+        pathname.startsWith('/saved/') ||
         pathname === '/buat-event' ||
         pathname.startsWith('/buat-event/') ||
         pathname === '/bantuan' ||

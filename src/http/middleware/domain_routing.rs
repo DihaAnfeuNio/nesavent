@@ -80,11 +80,14 @@ fn is_public_catalog_path(path: &str) -> bool {
         || matches_prefix(path, "/calendar")
         || matches_prefix(path, "/organizers")
         || matches_prefix(path, "/certificates")
+        || matches_prefix(path, "/saved")
         || matches_prefix(path, "/buat-event")
         || matches_prefix(path, "/bantuan")
         || matches_prefix(path, "/tentang")
         || matches_prefix(path, "/privacy")
         || matches_prefix(path, "/terms")
+        || path == "/robots.txt"
+        || path == "/sitemap.xml"
 }
 
 fn is_shared_path(path: &str) -> bool {

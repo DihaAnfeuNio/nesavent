@@ -6,6 +6,7 @@ use laravel::time::Timestamp;
 use crate::domain::unesa::{EventStatus, TicketStatus};
 use crate::models::{Certificate, Event, Organizer, Ticket};
 use crate::services::db_tx::with_write_tx;
+use crate::services::event_lifecycle::parse_jpeg_info;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CertificateError {
@@ -348,6 +349,16 @@ fn format_indonesian_date(ts: Timestamp) -> String {
 
 /// Generates a clean, self-contained pure-Rust `%PDF-1.4` certificate document (A4 landscape).
 pub fn render_certificate_pdf(certificate: &Certificate, event: &Event, organizer: &Organizer) -> Vec<u8> {
+    render_certificate_pdf_with_bg(certificate, event, organizer, None)
+}
+
+/// Generates a pure-Rust `%PDF-1.4` certificate (A4 landscape), optionally embedding a JPEG background via `/DCTDecode`.
+pub fn render_certificate_pdf_with_bg(
+    certificate: &Certificate,
+    event: &Event,
+    organizer: &Organizer,
+    bg_jpeg: Option<&[u8]>,
+) -> Vec<u8> {
     let cert_title = resolve_certificate_title(event);
     let event_date = format_indonesian_date(event.start_at);
     let issued_date = format_indonesian_date(certificate.issued_at);
@@ -358,16 +369,33 @@ pub fn render_certificate_pdf(certificate: &Certificate, event: &Event, organize
         event.campus_location.label()
     );
 
-    let mut stream = String::with_capacity(2048);
+    let bg_image = bg_jpeg.and_then(|bytes| {
+        parse_jpeg_info(bytes)
+            .filter(|(_, _, comps)| matches!(*comps, 1 | 3))
+            .map(|(w, h, comps)| (bytes, w, h, comps))
+    });
 
-    // Outer UNESA Navy frame and inner Warm Gold frame on A4 landscape (842 x 595 pt)
-    stream.push_str("1 1 1 rg 0 0 842 595 re f\n");
-    stream.push_str("0.059 0.165 0.373 RG 4 w 28 28 786 539 re S\n");
-    stream.push_str("0.851 0.608 0.086 RG 1.5 w 38 38 766 519 re S\n");
+    let mut stream = String::with_capacity(2560);
+
+    if bg_image.is_some() {
+        stream.push_str("q 842 0 0 595 0 0 cm /Im1 Do Q\n");
+        stream.push_str("q /GS1 gs 1 1 1 rg 46 44 750 507 re f Q\n");
+        stream.push_str("0.059 0.165 0.373 RG 2.5 w 46 44 750 507 re S\n");
+    } else {
+        // Outer UNESA Navy frame and inner Warm Gold frame on A4 landscape (842 x 595 pt)
+        stream.push_str("1 1 1 rg 0 0 842 595 re f\n");
+        stream.push_str("0.059 0.165 0.373 RG 4 w 28 28 786 539 re S\n");
+        stream.push_str("0.851 0.608 0.086 RG 1.5 w 38 38 766 519 re S\n");
+    }
 
     // Top UNESA Navy header bar + Warm Gold accent divider
-    stream.push_str("0.059 0.165 0.373 rg 38 475 766 82 re f\n");
-    stream.push_str("0.851 0.608 0.086 rg 38 470 766 5 re f\n");
+    if bg_image.is_some() {
+        stream.push_str("0.059 0.165 0.373 rg 46 472 750 79 re f\n");
+        stream.push_str("0.851 0.608 0.086 rg 46 467 750 5 re f\n");
+    } else {
+        stream.push_str("0.059 0.165 0.373 rg 38 475 766 82 re f\n");
+        stream.push_str("0.851 0.608 0.086 rg 38 470 766 5 re f\n");
+    }
 
     push_left_text(&mut stream, "F2", 12.0, 58.0, 530.0, "0.988 0.827 0.302", "NESAVENT");
     push_right_text(
@@ -473,23 +501,40 @@ pub fn render_certificate_pdf(certificate: &Certificate, event: &Event, organize
     );
 
     let stream_bytes = stream.as_bytes();
-    let objects: Vec<Vec<u8>> = vec![
+    let page_resources = if bg_image.is_some() {
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> /XObject << /Im1 8 0 R >> /ExtGState << /GS1 << /Type /ExtGState /ca 0.88 /CA 0.88 >> >> >> /Contents 7 0 R >>\nendobj\n"
+    } else {
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>\nendobj\n"
+    };
+
+    let mut objects: Vec<Vec<u8>> = vec![
         b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_vec(),
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>\nendobj\n".to_vec(),
+        page_resources.as_bytes().to_vec(),
         b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".to_vec(),
         b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n".to_vec(),
         b"6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>\nendobj\n".to_vec(),
         {
             let mut obj = Vec::with_capacity(64 + stream_bytes.len());
-            obj.extend_from_slice(
-                format!("7 0 obj\n<< /Length {} >>\nstream\n", stream_bytes.len()).as_bytes(),
-            );
+            obj.extend_from_slice(format!("7 0 obj\n<< /Length {} >>\nstream\n", stream_bytes.len()).as_bytes());
             obj.extend_from_slice(stream_bytes);
             obj.extend_from_slice(b"endstream\nendobj\n");
             obj
         },
     ];
+
+    if let Some((jpeg_bytes, width, height, components)) = bg_image {
+        let color_space = if components == 1 { "/DeviceGray" } else { "/DeviceRGB" };
+        let header = format!(
+            "8 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace {color_space} /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
+            jpeg_bytes.len()
+        );
+        let mut obj = Vec::with_capacity(header.len() + jpeg_bytes.len() + 20);
+        obj.extend_from_slice(header.as_bytes());
+        obj.extend_from_slice(jpeg_bytes);
+        obj.extend_from_slice(b"\nendstream\nendobj\n");
+        objects.push(obj);
+    }
 
     let mut pdf = Vec::with_capacity(4096);
     pdf.extend_from_slice(b"%PDF-1.4\n");

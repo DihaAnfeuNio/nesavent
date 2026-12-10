@@ -4,14 +4,17 @@ import {
     ArrowLeft,
     Award,
     Ban,
+    BarChart3,
     CheckCircle2,
     Download,
     Edit3,
     Lock,
+    Megaphone,
     Plus,
     QrCode,
     Rocket,
     Save,
+    Send,
     Tag,
     Trash2,
 } from 'lucide-react';
@@ -25,10 +28,13 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
 import { AudienceBadge, CampusBadge, EventStatusBadge } from '@/components/unesa/CampusBadge';
 import { DashboardLayout } from '@/layouts/DashboardLayout';
 import { formatCompactDateTimeId, formatDateRangeId, formatRupiah, toDatetimeLocalValue } from '@/lib/format';
 import type {
+    EventAnalyticsProp,
+    EventAnnouncementItem,
     OrganizerEventModel,
     OrganizerMemberRole,
     PromoCodeModel,
@@ -48,10 +54,14 @@ export default function Show({
     event,
     member_role,
     is_suspended,
+    announcements = [],
+    analytics,
 }: {
     event: OrganizerEventModel;
     member_role?: OrganizerMemberRole;
     is_suspended: boolean;
+    announcements?: EventAnnouncementItem[];
+    analytics?: EventAnalyticsProp;
 }) {
     const page = usePage<SharedPageProps>();
     const pageErrors = page.props.errors ?? {};
@@ -111,6 +121,11 @@ export default function Show({
     const certForm = useForm({
         certificate_enabled: event.certificate_enabled ?? false,
         certificate_title_override: event.certificate_title_override ?? '',
+    });
+
+    const announcementForm = useForm({
+        subject: '',
+        body: '',
     });
 
     const tiers = event.ticket_tiers ?? [];
@@ -260,9 +275,18 @@ export default function Show({
             end_at: event.end_at,
             certificate_enabled: d.certificate_enabled,
             certificate_title_override: trimmedTitle === '' ? null : trimmedTitle,
+            custom_fields_json: event.custom_fields_json ?? null,
         }));
         certForm.patch(`/organizer/events/${event.slug}`, {
             preserveScroll: true,
+        });
+    };
+
+    const handleSendAnnouncement = (e: FormEvent) => {
+        e.preventDefault();
+        announcementForm.post(`/organizer/events/${event.slug}/announcements`, {
+            preserveScroll: true,
+            onSuccess: () => announcementForm.reset(),
         });
     };
 
@@ -391,6 +415,155 @@ export default function Show({
                     </CardHeader>
                 </Card>
 
+                {analytics && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <BarChart3 className="size-5 text-primary" aria-hidden="true" />
+                                Statistik &amp; LPJ Event
+                            </CardTitle>
+                            <CardDescription>
+                                Ringkasan penjualan tiket, pendapatan bersih, dan tingkat kehadiran check-in secara
+                                langsung.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="flex flex-col gap-5">
+                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                                <div className="rounded-xl border border-border bg-muted/35 p-3.5">
+                                    <p className="text-xs font-semibold text-muted-foreground">Tiket Terjual</p>
+                                    <p className="mt-1 font-mono text-xl font-extrabold text-foreground">
+                                        {analytics.total_sold} / {analytics.total_quota}
+                                    </p>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                        {analytics.total_reserved} sedang menunggu bayar
+                                    </p>
+                                </div>
+                                <div className="rounded-xl border border-border bg-muted/35 p-3.5">
+                                    <p className="text-xs font-semibold text-muted-foreground">Pendapatan Bersih</p>
+                                    <p className="mt-1 text-xl font-extrabold text-primary">
+                                        {formatRupiah(analytics.total_revenue_idr)}
+                                    </p>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                        {analytics.total_discount_idr > 0
+                                            ? `Diskon promo: ${formatRupiah(analytics.total_discount_idr)}`
+                                            : 'Tanpa potongan promo'}
+                                    </p>
+                                </div>
+                                <div className="rounded-xl border border-border bg-muted/35 p-3.5">
+                                    <p className="text-xs font-semibold text-muted-foreground">Pembeli Unik</p>
+                                    <p className="mt-1 font-mono text-xl font-extrabold text-foreground">
+                                        {analytics.unique_buyers}
+                                    </p>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">Akun dengan pesanan lunas</p>
+                                </div>
+                                <div className="rounded-xl border border-border bg-muted/35 p-3.5">
+                                    <p className="text-xs font-semibold text-muted-foreground">Tingkat Check-in</p>
+                                    <p className="mt-1 font-mono text-xl font-extrabold text-emerald-700">
+                                        {analytics.checkin_rate_pct}%
+                                    </p>
+                                    <p className="mt-0.5 text-xs text-muted-foreground">
+                                        {analytics.total_checked_in} peserta sudah hadir
+                                    </p>
+                                </div>
+                            </div>
+
+                            {analytics.tier_breakdown.length > 0 && (
+                                <div className="flex flex-col gap-2.5">
+                                    <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                                        Performa Per Tier
+                                    </p>
+                                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                        {analytics.tier_breakdown.map((tierRow) => {
+                                            const pct =
+                                                tierRow.quota > 0
+                                                    ? Math.min(
+                                                          100,
+                                                          Math.round((tierRow.sold_count / tierRow.quota) * 100),
+                                                      )
+                                                    : 0;
+                                            return (
+                                                <div
+                                                    key={tierRow.id}
+                                                    className="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-3"
+                                                >
+                                                    <div className="flex items-center justify-between gap-2 text-sm">
+                                                        <span className="font-bold text-foreground">
+                                                            {tierRow.name}
+                                                        </span>
+                                                        <span className="font-semibold text-primary">
+                                                            {formatRupiah(tierRow.revenue_idr)}
+                                                        </span>
+                                                    </div>
+                                                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                                                        <div
+                                                            className="h-full rounded-full bg-primary transition-all"
+                                                            style={{ width: `${pct}%` }}
+                                                        />
+                                                    </div>
+                                                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                                                        <span>
+                                                            {tierRow.sold_count} / {tierRow.quota} terjual ({pct}%)
+                                                        </span>
+                                                        <span>Harga {formatRupiah(tierRow.price_idr)}</span>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="flex flex-col gap-2.5">
+                                <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                                    Tren Penjualan Harian (14 Hari Terakhir)
+                                </p>
+                                {analytics.daily_sales.length === 0 ? (
+                                    <p className="text-xs text-muted-foreground">
+                                        Belum ada transaksi lunas untuk ditampilkan pada grafik harian.
+                                    </p>
+                                ) : (
+                                    (() => {
+                                        const maxSold = Math.max(
+                                            1,
+                                            ...analytics.daily_sales.map((pt) => pt.tickets_sold),
+                                        );
+                                        return (
+                                            <div className="flex items-end gap-2 overflow-x-auto rounded-xl border border-border bg-muted/25 p-3">
+                                                {analytics.daily_sales.map((pt) => {
+                                                    const barPct = Math.max(
+                                                        10,
+                                                        Math.round((pt.tickets_sold / maxSold) * 100),
+                                                    );
+                                                    return (
+                                                        <div
+                                                            key={pt.date_iso}
+                                                            title={`${pt.date_iso}: ${pt.tickets_sold} tiket (${formatRupiah(pt.revenue_idr)})`}
+                                                            className="flex min-w-11 flex-1 flex-col items-center gap-1.5"
+                                                        >
+                                                            <span className="font-mono text-[11px] font-bold text-foreground">
+                                                                {pt.tickets_sold}
+                                                            </span>
+                                                            <div className="flex h-20 w-full items-end justify-center">
+                                                                <div
+                                                                    className="w-6 rounded-t-md bg-primary/85 transition-all"
+                                                                    style={{ height: `${barPct}%` }}
+                                                                />
+                                                            </div>
+                                                            <span className="font-mono text-[10px] text-muted-foreground">
+                                                                {pt.date_iso.slice(5)}
+                                                            </span>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        );
+                                    })()
+                                )}
+                            </div>
+                        </CardContent>
+                    </Card>
+                )}
+
                 <Card>
                     <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <div>
@@ -449,11 +622,24 @@ export default function Show({
                                         }
                                     />
                                 </Field>
-                                <div>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                     <Button type="submit" variant="outline" size="sm" disabled={certForm.processing}>
                                         <Save data-icon="inline-start" aria-hidden="true" />
                                         {certForm.processing ? 'Menyimpan...' : 'Simpan Pengaturan E-Sertifikat'}
                                     </Button>
+                                    <span className="text-xs text-muted-foreground">
+                                        {event.certificate_bg_path
+                                            ? 'Latar JPEG kustom aktif.'
+                                            : 'Menggunakan template default Nesavent.'}{' '}
+                                        {canManageEvents && (
+                                            <Link
+                                                href={`/organizer/events/${event.slug}/edit`}
+                                                className="font-semibold text-primary hover:underline"
+                                            >
+                                                Atur latar kustom
+                                            </Link>
+                                        )}
+                                    </span>
                                 </div>
                             </form>
                         ) : (
@@ -941,6 +1127,91 @@ export default function Show({
                                     </Button>
                                 </div>
                             </form>
+                        )}
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                            <Megaphone className="size-5 text-primary" aria-hidden="true" />
+                            Pengumuman Peserta
+                        </CardTitle>
+                        <CardDescription>
+                            Kirim pembaruan acara lewat email ke seluruh pemegang tiket aktif (batas 5 siaran per
+                            menit).
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-5">
+                        {canMutate && (
+                            <form
+                                onSubmit={handleSendAnnouncement}
+                                className="flex flex-col gap-4 rounded-xl border border-border bg-muted/40 p-4"
+                            >
+                                <Field invalid={Boolean(announcementForm.errors.subject)}>
+                                    <FieldLabel htmlFor="ann-subject">Judul Pengumuman</FieldLabel>
+                                    <Input
+                                        id="ann-subject"
+                                        required
+                                        minLength={3}
+                                        maxLength={150}
+                                        value={announcementForm.data.subject}
+                                        onChange={(e) => announcementForm.setData('subject', e.target.value)}
+                                        placeholder="Contoh: Perubahan Lokasi Registrasi Ulang"
+                                    />
+                                    <FieldError message={announcementForm.errors.subject} />
+                                </Field>
+
+                                <Field invalid={Boolean(announcementForm.errors.body)}>
+                                    <FieldLabel htmlFor="ann-body">Isi Pengumuman</FieldLabel>
+                                    <Textarea
+                                        id="ann-body"
+                                        required
+                                        minLength={5}
+                                        maxLength={5000}
+                                        rows={4}
+                                        value={announcementForm.data.body}
+                                        onChange={(e) => announcementForm.setData('body', e.target.value)}
+                                        placeholder="Tulis informasi penting untuk seluruh peserta..."
+                                    />
+                                    <FieldError message={announcementForm.errors.body} />
+                                </Field>
+
+                                <div>
+                                    <Button type="submit" variant="gold" disabled={announcementForm.processing}>
+                                        <Send data-icon="inline-start" aria-hidden="true" />
+                                        {announcementForm.processing
+                                            ? 'Mengirim Siaran...'
+                                            : 'Kirim Pengumuman ke Peserta'}
+                                    </Button>
+                                </div>
+                            </form>
+                        )}
+
+                        {announcements.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">
+                                Belum ada pengumuman yang dikirim untuk event ini.
+                            </p>
+                        ) : (
+                            <div className="flex flex-col gap-3">
+                                {announcements.map((item) => (
+                                    <div
+                                        key={item.id}
+                                        className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-3.5"
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <p className="text-sm font-bold text-foreground">{item.subject}</p>
+                                            <Badge variant="outline">{item.recipient_count} penerima</Badge>
+                                        </div>
+                                        <p className="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
+                                            {item.body}
+                                        </p>
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Dikirim {formatCompactDateTimeId(item.sent_at ?? item.created_at)}
+                                        </p>
+                                    </div>
+                                ))}
+                            </div>
                         )}
                     </CardContent>
                 </Card>

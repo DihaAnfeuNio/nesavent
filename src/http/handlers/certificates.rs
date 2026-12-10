@@ -2,6 +2,7 @@ use laravel::head::{self, Head, OgType};
 use laravel::http::{Query, Response, StatusCode, header};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::storage;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
@@ -9,7 +10,7 @@ use crate::domain::unesa::{CampusLocation, Faculty};
 use crate::http::handlers::events::PublicOrganizerSummary;
 use crate::models::{Certificate, Event, Organizer, Ticket, User};
 use crate::services::certificates::{
-    CertificateError, issue_or_fetch_certificate, render_certificate_pdf, resolve_certificate_title,
+    CertificateError, issue_or_fetch_certificate, render_certificate_pdf_with_bg, resolve_certificate_title,
 };
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -35,7 +36,9 @@ pub async fn index(Query(query): Query<CertificateLookupQuery>) -> laravel::Resu
     head::merge(
         Head::new()
             .title("Cek & Verifikasi E-Sertifikat")
-            .description("Masukkan kode e-sertifikat Nesavent untuk memverifikasi keaslian sertifikat kegiatan mahasiswa.")
+            .description(
+                "Masukkan kode e-sertifikat Nesavent untuk memverifikasi keaslian sertifikat kegiatan mahasiswa.",
+            )
             .og_type(OgType::Website),
     );
 
@@ -87,7 +90,15 @@ pub async fn download(Authenticated(user): Authenticated<User>, mut ticket: Tick
         Err(CertificateError::Internal(message)) => return Err(laravel::Error::from(std::io::Error::other(message))),
     };
 
-    let pdf_bytes = render_certificate_pdf(&certificate, event, &organizer);
+    let bg_bytes = match event.certificate_bg_path.as_deref() {
+        Some(path) => match storage::disk("public") {
+            Ok(disk) => disk.get(path).await.ok(),
+            Err(_) => None,
+        },
+        None => None,
+    };
+
+    let pdf_bytes = render_certificate_pdf_with_bg(&certificate, event, &organizer, bg_bytes.as_deref());
     let safe_code: String = ticket
         .ticket_code
         .chars()

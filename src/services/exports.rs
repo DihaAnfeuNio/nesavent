@@ -1,7 +1,8 @@
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::models::{Ticket, TicketTier};
+use crate::models::{Event, Ticket, TicketTier};
 
 fn neutralize_csv_formula(value: &str) -> Cow<'_, str> {
     let first = value.chars().next();
@@ -37,6 +38,9 @@ pub fn escape_csv_cell(value: &str) -> String {
 
 /// Builds an Excel-compatible UTF-8 BOM RFC 4180 CSV export of all event tickets ordered by `tickets.id ASC`.
 pub async fn build_attendees_csv(event_id: i64) -> laravel::Result<String> {
+    let event = Event::find_or_fail(event_id).await?;
+    let custom_fields = event.custom_fields();
+
     let tickets = Ticket::query()
         .with(Ticket::ticket_tier)
         .filter(Ticket::event_id.eq(event_id))
@@ -44,9 +48,14 @@ pub async fn build_attendees_csv(event_id: i64) -> laravel::Result<String> {
         .get()
         .await?;
 
-    let mut csv = String::with_capacity(256 + tickets.len() * 96);
+    let mut csv = String::with_capacity(256 + tickets.len() * 128);
     csv.push('\u{FEFF}');
-    csv.push_str("ticket_code,attendee_name,attendee_nim,tier_name,status,checked_in_at\r\n");
+    csv.push_str("ticket_code,attendee_name,attendee_nim,tier_name,status,checked_in_at");
+    for field in &custom_fields {
+        csv.push(',');
+        csv.push_str(&escape_csv_cell(&field.key));
+    }
+    csv.push_str("\r\n");
 
     for ticket in tickets {
         let tier: &TicketTier = &ticket.ticket_tier;
@@ -55,7 +64,7 @@ pub async fn build_attendees_csv(event_id: i64) -> laravel::Result<String> {
 
         let _ = write!(
             csv,
-            "{},{},{},{},{},{}\r\n",
+            "{},{},{},{},{},{}",
             escape_csv_cell(&ticket.ticket_code),
             escape_csv_cell(&ticket.attendee_name),
             escape_csv_cell(nim),
@@ -63,6 +72,21 @@ pub async fn build_attendees_csv(event_id: i64) -> laravel::Result<String> {
             escape_csv_cell(ticket.status.as_str()),
             escape_csv_cell(&checked_in_at),
         );
+
+        if !custom_fields.is_empty() {
+            let answers: BTreeMap<String, String> = ticket
+                .custom_answers_json
+                .as_deref()
+                .and_then(|raw| serde_json::from_str(raw).ok())
+                .unwrap_or_default();
+            for field in &custom_fields {
+                let ans = answers.get(&field.key).map(String::as_str).unwrap_or("");
+                csv.push(',');
+                csv.push_str(&escape_csv_cell(ans));
+            }
+        }
+
+        csv.push_str("\r\n");
     }
 
     Ok(csv)

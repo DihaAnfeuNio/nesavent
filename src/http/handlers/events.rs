@@ -9,7 +9,9 @@ use crate::domain::unesa::{
     AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrgType, OrganizerStatus,
     unesa_reference_options,
 };
-use crate::models::{Event, EventWaitlist, Organizer, TicketTier, User};
+use crate::models::{CustomRegistrationField, Event, EventBookmark, EventWaitlist, Organizer, TicketTier, User};
+
+const CATALOG_PER_PAGE: usize = 9;
 
 /// Query-string filters for the public UNESA event catalog (`/` and `/events`).
 #[derive(Clone, Debug, Default, Serialize)]
@@ -21,6 +23,17 @@ pub struct CatalogFilters {
     pub category: Option<EventCategory>,
     pub audience: Option<AudienceType>,
     pub price_type: Option<String>,
+    pub sort: Option<String>,
+    pub page: Option<usize>,
+}
+
+/// Pagination metadata for `Events/Index`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct CatalogPaginationProp {
+    pub current_page: usize,
+    pub last_page: usize,
+    pub per_page: usize,
+    pub total: usize,
 }
 
 /// Public organizer summary exposed safely on catalog and detail pages.
@@ -128,6 +141,10 @@ pub struct PublicEventDetail {
     pub start_at: Timestamp,
     pub end_at: Timestamp,
     pub status: EventStatus,
+    pub certificate_enabled: bool,
+    pub certificate_title_override: Option<String>,
+    pub certificate_bg_path: Option<String>,
+    pub custom_fields: Vec<CustomRegistrationField>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     pub organizer: PublicOrganizerSummary,
@@ -212,8 +229,22 @@ pub struct HomeCampusItem {
     pub event_count: usize,
 }
 
+async fn user_bookmarked_event_ids(user: Option<&User>) -> laravel::Result<Vec<i64>> {
+    let Some(auth_user) = user else {
+        return Ok(Vec::new());
+    };
+    let rows = EventBookmark::query()
+        .filter(EventBookmark::user_id.eq(auth_user.id))
+        .get()
+        .await?;
+    Ok(rows.into_iter().map(|b| b.event_id).collect())
+}
+
 /// Renders the dedicated ticket-portal homepage (`GET /`).
-pub async fn home() -> laravel::Result<Page> {
+pub async fn home(request: Request) -> laravel::Result<Page> {
+    let user = request.user::<User>().await?;
+    let bookmarked_event_ids = user_bookmarked_event_ids(user.as_ref()).await?;
+
     let all_published = Event::query()
         .with((Event::organizer, Event::ticket_tiers))
         .filter(Event::status.eq(EventStatus::Published))
@@ -284,12 +315,16 @@ pub async fn home() -> laravel::Result<Page> {
             categories,
             campuses,
             total_published_events,
+            bookmarked_event_ids,
         },
     ))
 }
 
 /// Renders the public UNESA event catalog (`GET /events`).
-pub async fn index(Query(filters): Query<CatalogFilters>) -> laravel::Result<Page> {
+pub async fn index(Query(filters): Query<CatalogFilters>, request: Request) -> laravel::Result<Page> {
+    let user = request.user::<User>().await?;
+    let bookmarked_event_ids = user_bookmarked_event_ids(user.as_ref()).await?;
+
     let all_published = Event::query()
         .with((Event::organizer, Event::ticket_tiers))
         .filter(Event::status.eq(EventStatus::Published))
@@ -311,7 +346,7 @@ pub async fn index(Query(filters): Query<CatalogFilters>) -> laravel::Result<Pag
         .map(str::trim)
         .filter(|s| matches!(*s, "free" | "paid"));
 
-    let mut events = Vec::new();
+    let mut matched = Vec::new();
     for ev in &all_published {
         let org: &Organizer = &ev.organizer;
         if org.status != OrganizerStatus::Approved {
@@ -354,8 +389,30 @@ pub async fn index(Query(filters): Query<CatalogFilters>) -> laravel::Result<Pag
             }
         }
 
-        events.push(to_public_event_card(ev));
+        matched.push(to_public_event_card(ev));
     }
+
+    let sort_mode = filters.sort.as_deref().map(str::trim).unwrap_or("soonest");
+    match sort_mode {
+        "newest" => matched.sort_by_key(|c| std::cmp::Reverse(c.id)),
+        "price_asc" => {
+            matched.sort_by_key(|c| (c.min_price_idr.unwrap_or(i64::MAX), c.start_at, std::cmp::Reverse(c.id)))
+        }
+        "free_first" => matched.sort_by_key(|c| (!c.has_free_tier, c.start_at, std::cmp::Reverse(c.id))),
+        _ => matched.sort_by_key(|c| (c.start_at, std::cmp::Reverse(c.id))),
+    }
+
+    let total = matched.len();
+    let last_page = total.div_ceil(CATALOG_PER_PAGE).max(1);
+    let current_page = filters.page.unwrap_or(1).clamp(1, last_page);
+    let start = (current_page - 1) * CATALOG_PER_PAGE;
+    let events: Vec<PublicEventCard> = matched.into_iter().skip(start).take(CATALOG_PER_PAGE).collect();
+    let pagination = CatalogPaginationProp {
+        current_page,
+        last_page,
+        per_page: CATALOG_PER_PAGE,
+        total,
+    };
 
     head::merge(
         Head::new()
@@ -367,6 +424,8 @@ pub async fn index(Query(filters): Query<CatalogFilters>) -> laravel::Result<Pag
         "Events/Index",
         props! {
             events,
+            pagination,
+            bookmarked_event_ids,
             filters,
             options => unesa_reference_options(),
         },
@@ -517,7 +576,9 @@ pub async fn calendar(Query(query): Query<CalendarQuery>) -> laravel::Result<Pag
     head::merge(
         Head::new()
             .title("Kalender Event Kampus")
-            .description("Lihat jadwal bulanan seminar, konser, lomba, dan kegiatan mahasiswa lintas kampus UNESA di Nesavent.")
+            .description(
+                "Lihat jadwal bulanan seminar, konser, lomba, dan kegiatan mahasiswa lintas kampus UNESA di Nesavent.",
+            )
             .og_type(OgType::Website),
     );
 
@@ -600,6 +661,16 @@ pub async fn show(mut event: Event, request: Request) -> laravel::Result<Page> {
     }
     head::merge(page_head);
 
+    let is_bookmarked = if let Some(ref auth_user) = user {
+        EventBookmark::query()
+            .filter(EventBookmark::user_id.eq(auth_user.id) & EventBookmark::event_id.eq(event.id))
+            .exists()
+            .await?
+    } else {
+        false
+    };
+    let custom_fields = event.custom_fields();
+
     let server_now_ts = laravel::now().timestamp().as_second();
 
     let detail = PublicEventDetail {
@@ -618,6 +689,10 @@ pub async fn show(mut event: Event, request: Request) -> laravel::Result<Page> {
         start_at: event.start_at,
         end_at: event.end_at,
         status: event.status,
+        certificate_enabled: event.certificate_enabled,
+        certificate_title_override: event.certificate_title_override,
+        certificate_bg_path: event.certificate_bg_path,
+        custom_fields,
         created_at: event.created_at,
         updated_at: event.updated_at,
         organizer: organizer.clone(),
@@ -632,6 +707,7 @@ pub async fn show(mut event: Event, request: Request) -> laravel::Result<Page> {
             status_banner,
             can_checkout,
             user_unesa_eligible,
+            is_bookmarked,
             waitlisted_tier_ids,
             server_now_ts,
             options => unesa_reference_options(),

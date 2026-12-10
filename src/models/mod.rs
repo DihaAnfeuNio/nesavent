@@ -1,6 +1,8 @@
 mod audit_log;
 mod certificate;
 mod event;
+mod event_announcement;
+mod event_bookmark;
 mod event_waitlist;
 mod order;
 mod organizer;
@@ -13,7 +15,9 @@ mod user;
 
 pub use audit_log::AuditLog;
 pub use certificate::{Certificate, CertificateFactory};
-pub use event::{Event, EventFactory};
+pub use event::{CustomRegistrationField, Event, EventFactory, parse_and_validate_custom_fields};
+pub use event_announcement::{EventAnnouncement, EventAnnouncementFactory};
+pub use event_bookmark::{EventBookmark, EventBookmarkFactory};
 pub use event_waitlist::{EventWaitlist, EventWaitlistFactory};
 pub use order::{Order, OrderAttendee, OrderFactory};
 pub use organizer::{Organizer, OrganizerFactory};

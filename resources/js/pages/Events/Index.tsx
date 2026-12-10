@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { CalendarSearch, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { CalendarSearch, ChevronLeft, ChevronRight, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,7 +7,14 @@ import { Select } from '@/components/ui/select';
 import { EventCard } from '@/components/unesa/EventCard';
 import { AppLayout } from '@/layouts/AppLayout';
 import { CAMPUS_SHORT_LABELS, FACULTY_LABELS, groupFacultyOptions } from '@/lib/format';
-import type { CampusLocation, Faculty, PublicEventCard, SelectOption, UnesaReferenceOptions } from '@/types/nesavent';
+import type {
+    CampusLocation,
+    CatalogPagination,
+    Faculty,
+    PublicEventCard,
+    SelectOption,
+    UnesaReferenceOptions,
+} from '@/types/nesavent';
 
 interface FiltersProp {
     q?: string | null;
@@ -16,9 +23,11 @@ interface FiltersProp {
     category?: string | null;
     audience?: string | null;
     price_type?: string | null;
+    sort?: string | null;
+    page?: number | null;
 }
 
-type FilterKey = 'q' | 'campus' | 'faculty' | 'category' | 'audience' | 'price_type';
+type FilterKey = 'q' | 'campus' | 'faculty' | 'category' | 'audience' | 'price_type' | 'sort';
 
 const PRICE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
     { value: '', label: 'Semua' },
@@ -32,10 +41,14 @@ function findOptionLabel(list: SelectOption[], value: string): string {
 
 export default function Index({
     events,
+    pagination,
+    bookmarked_event_ids = [],
     filters,
     options,
 }: {
     events: PublicEventCard[];
+    pagination: CatalogPagination;
+    bookmarked_event_ids?: number[];
     filters: FiltersProp;
     options: UnesaReferenceOptions;
 }) {
@@ -45,24 +58,32 @@ export default function Index({
     const [category, setCategory] = useState(filters.category ?? '');
     const [audience, setAudience] = useState(filters.audience ?? '');
     const [priceType, setPriceType] = useState(filters.price_type ?? '');
+    const [sort, setSort] = useState(filters.sort ?? 'soonest');
     const [isFiltering, setIsFiltering] = useState(false);
     const [showMobileFilters, setShowMobileFilters] = useState(false);
 
-    const applyFilters = (next: Partial<Record<FilterKey, string>>) => {
-        const merged: Record<FilterKey, string> = {
+    const bookmarkedSet = new Set(bookmarked_event_ids);
+
+    const applyFilters = (next: Partial<Record<FilterKey, string>> & { page?: number }) => {
+        const merged: Record<string, string> = {
             q,
             campus,
             faculty,
             category,
             audience,
             price_type: priceType,
-            ...next,
+            sort,
+            ...Object.fromEntries(Object.entries(next).filter(([k]) => k !== 'page')),
         };
-        const clean: Record<string, string> = {};
+        const clean: Record<string, string | number> = {};
         for (const [k, v] of Object.entries(merged)) {
+            if (k === 'sort' && v === 'soonest') continue;
             if (v && v.trim() !== '') {
                 clean[k] = v.trim();
             }
+        }
+        if (next.page && next.page > 1) {
+            clean.page = next.page;
         }
         router.get('/events', clean, {
             preserveState: true,
@@ -101,6 +122,7 @@ export default function Index({
         setCategory('');
         setAudience('');
         setPriceType('');
+        setSort('soonest');
         router.get(
             '/events',
             {},
@@ -410,32 +432,53 @@ export default function Index({
                     </aside>
 
                     <div className="flex min-w-0 flex-col gap-5">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
                             <span aria-live="polite" className="tabular-nums">
                                 {isFiltering ? (
                                     'Memuat...'
                                 ) : (
                                     <>
-                                        <strong className="font-semibold text-foreground">{events.length}</strong> event
+                                        <strong className="font-semibold text-foreground">{pagination.total}</strong>{' '}
+                                        event
                                     </>
                                 )}
                             </span>
 
-                            {activeChips.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                    {activeChips.map((chip) => (
-                                        <button
-                                            key={chip.key}
-                                            type="button"
-                                            onClick={chip.onClear}
-                                            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-                                        >
-                                            <span>{chip.label}</span>
-                                            <X className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                                        </button>
-                                    ))}
+                            <div className="flex flex-wrap items-center gap-2">
+                                {activeChips.map((chip) => (
+                                    <button
+                                        key={chip.key}
+                                        type="button"
+                                        onClick={chip.onClear}
+                                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                                    >
+                                        <span>{chip.label}</span>
+                                        <X className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                                    </button>
+                                ))}
+
+                                <div className="w-44">
+                                    <label htmlFor="catalog-sort" className="sr-only">
+                                        Urutkan event
+                                    </label>
+                                    <Select
+                                        id="catalog-sort"
+                                        aria-label="Urutkan event"
+                                        value={sort}
+                                        onChange={(e) => {
+                                            const nextSort = e.target.value || 'soonest';
+                                            setSort(nextSort);
+                                            applyFilters({ sort: nextSort, page: 1 });
+                                        }}
+                                        className="h-9 text-xs"
+                                    >
+                                        <option value="soonest">Terdekat</option>
+                                        <option value="newest">Terbaru</option>
+                                        <option value="price_asc">Harga Terendah</option>
+                                        <option value="free_first">Gratis Dulu</option>
+                                    </Select>
                                 </div>
-                            )}
+                            </div>
                         </div>
 
                         {events.length === 0 ? (
@@ -458,12 +501,75 @@ export default function Index({
                                 )}
                             </div>
                         ) : (
-                            <div className={`transition-opacity ${isFiltering ? 'opacity-60' : 'opacity-100'}`}>
+                            <div
+                                className={`flex flex-col gap-8 transition-opacity ${isFiltering ? 'opacity-60' : 'opacity-100'}`}
+                            >
                                 <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
                                     {events.map((ev, idx) => (
-                                        <EventCard key={ev.id} event={ev} priority={idx === 0} />
+                                        <EventCard
+                                            key={ev.id}
+                                            event={ev}
+                                            priority={idx === 0}
+                                            showBookmark
+                                            isBookmarked={bookmarkedSet.has(ev.id)}
+                                            bookmarkRedirect="/events"
+                                        />
                                     ))}
                                 </div>
+
+                                {pagination.last_page > 1 && (
+                                    <nav
+                                        aria-label="Navigasi halaman katalog"
+                                        className="flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-5"
+                                    >
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            disabled={pagination.current_page <= 1 || isFiltering}
+                                            onClick={() => applyFilters({ page: pagination.current_page - 1 })}
+                                            className="min-h-10 gap-1"
+                                        >
+                                            <ChevronLeft className="size-4" aria-hidden="true" />
+                                            Sebelumnya
+                                        </Button>
+
+                                        <div className="flex flex-wrap items-center gap-1">
+                                            {Array.from({ length: pagination.last_page }, (_, idx) => idx + 1).map(
+                                                (pageNumber) => {
+                                                    const active = pageNumber === pagination.current_page;
+                                                    return (
+                                                        <button
+                                                            key={pageNumber}
+                                                            type="button"
+                                                            aria-current={active ? 'page' : undefined}
+                                                            onClick={() => applyFilters({ page: pageNumber })}
+                                                            className={`inline-flex size-10 cursor-pointer items-center justify-center rounded-lg text-xs font-bold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                                                                active
+                                                                    ? 'bg-unesa-navy text-white'
+                                                                    : 'border border-border bg-card text-foreground hover:bg-muted'
+                                                            }`}
+                                                        >
+                                                            {pageNumber}
+                                                        </button>
+                                                    );
+                                                },
+                                            )}
+                                        </div>
+
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            disabled={pagination.current_page >= pagination.last_page || isFiltering}
+                                            onClick={() => applyFilters({ page: pagination.current_page + 1 })}
+                                            className="min-h-10 gap-1"
+                                        >
+                                            Berikutnya
+                                            <ChevronRight className="size-4" aria-hidden="true" />
+                                        </Button>
+                                    </nav>
+                                )}
                             </div>
                         )}
                     </div>

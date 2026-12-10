@@ -6,9 +6,7 @@ use laravel::http::Query;
 use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
-use crate::domain::unesa::{
-    CampusLocation, EventStatus, Faculty, OrgType, OrganizerStatus, unesa_reference_options,
-};
+use crate::domain::unesa::{CampusLocation, EventStatus, Faculty, OrgType, OrganizerStatus, unesa_reference_options};
 use crate::http::handlers::events::{PublicEventCard, to_public_event_card, trimmed_meta_description};
 use crate::models::{Event, Organizer};
 
@@ -108,7 +106,9 @@ pub async fn index(Query(filters): Query<OrganizerDirectoryFilters>) -> laravel:
     head::merge(
         Head::new()
             .title("Direktori Penyelenggara")
-            .description("Jelajahi UKM, BEM, HIMA, fakultas, dan komunitas mahasiswa terverifikasi di lingkungan UNESA.")
+            .description(
+                "Jelajahi UKM, BEM, HIMA, fakultas, dan komunitas mahasiswa terverifikasi di lingkungan UNESA.",
+            )
             .og_type(OgType::Website),
     );
 

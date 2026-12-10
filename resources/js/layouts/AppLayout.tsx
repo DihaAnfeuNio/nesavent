@@ -505,15 +505,26 @@ export function AppLayout({
                                     </DomainLink>
                                 </li>
                                 {user ? (
-                                    <li className="mt-1 border-t border-white/15 pt-2">
-                                        <DomainLink
-                                            href="/tickets"
-                                            hostContext={effectiveHostContext}
-                                            className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
-                                        >
-                                            Tiket Saya
-                                        </DomainLink>
-                                    </li>
+                                    <>
+                                        <li className="mt-1 border-t border-white/15 pt-2">
+                                            <DomainLink
+                                                href="/tickets"
+                                                hostContext={effectiveHostContext}
+                                                className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                            >
+                                                Tiket Saya
+                                            </DomainLink>
+                                        </li>
+                                        <li>
+                                            <DomainLink
+                                                href="/saved"
+                                                hostContext={effectiveHostContext}
+                                                className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
+                                            >
+                                                Event Tersimpan
+                                            </DomainLink>
+                                        </li>
+                                    </>
                                 ) : (
                                     <li className="mt-1 border-t border-white/15 pt-2">
                                         <Link

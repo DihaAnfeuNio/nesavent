@@ -211,14 +211,73 @@ export interface PublicEventDetail {
     status: EventStatus;
     certificate_enabled?: boolean;
     certificate_title_override?: string | null;
+    certificate_bg_path?: string | null;
+    custom_fields?: CustomRegistrationField[];
     created_at: string;
     updated_at: string;
     organizer: PublicOrganizerSummary;
 }
 
+export interface CustomRegistrationField {
+    key: string;
+    label: string;
+    field_type: 'text' | 'select' | 'checkbox';
+    required: boolean;
+    options: string[];
+}
+
+export interface CatalogPagination {
+    current_page: number;
+    last_page: number;
+    per_page: number;
+    total: number;
+}
+
+export interface EventAnnouncementItem {
+    id: number;
+    event_id: number;
+    sent_by_user_id: number;
+    subject: string;
+    body: string;
+    recipient_count: number;
+    sent_at: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface TierAnalyticsItem {
+    id: number;
+    name: string;
+    price_idr: number;
+    quota: number;
+    sold_count: number;
+    reserved_count: number;
+    revenue_idr: number;
+}
+
+export interface DailySalesPoint {
+    date_iso: string;
+    tickets_sold: number;
+    revenue_idr: number;
+}
+
+export interface EventAnalyticsProp {
+    total_quota: number;
+    total_sold: number;
+    total_reserved: number;
+    total_checked_in: number;
+    checkin_rate_pct: number;
+    total_revenue_idr: number;
+    total_discount_idr: number;
+    unique_buyers: number;
+    tier_breakdown: TierAnalyticsItem[];
+    daily_sales: DailySalesPoint[];
+}
+
 export interface OrderAttendee {
     name: string;
     nim: string | null;
+    custom_answers?: Record<string, string>;
 }
 
 export interface OrderModel {
@@ -379,6 +438,8 @@ export interface OrganizerEventModel {
     status: EventStatus;
     certificate_enabled?: boolean;
     certificate_title_override?: string | null;
+    certificate_bg_path?: string | null;
+    custom_fields_json?: string | null;
     created_at: string;
     updated_at: string;
     ticket_tiers?: TicketTierModel[];

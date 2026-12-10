@@ -1,8 +1,8 @@
-import { Link } from '@inertiajs/react';
-import { Gamepad2, Music, Palette, Presentation, Trophy, Users } from 'lucide-react';
-import type { ComponentType } from 'react';
+import { Link, router, usePage } from '@inertiajs/react';
+import { Bookmark, Gamepad2, Music, Palette, Presentation, Trophy, Users } from 'lucide-react';
+import type { ComponentType, MouseEvent } from 'react';
 import { CAMPUS_SHORT_LABELS, formatCompactDateTimeId, formatRupiah, getEventDateParts, posterUrl } from '@/lib/format';
-import type { EventCategory, PublicEventCard } from '@/types/nesavent';
+import type { EventCategory, PublicEventCard, SharedPageProps } from '@/types/nesavent';
 
 function formatPriceLabel(minPriceIdr: number | null): string {
     if (minPriceIdr === null) return 'Cek tiket';
@@ -107,11 +107,18 @@ export function EventCard({
     event,
     priority = false,
     headingLevel = 'h2',
+    isBookmarked = false,
+    showBookmark = false,
+    bookmarkRedirect,
 }: {
     event: PublicEventCard;
     priority?: boolean;
     headingLevel?: 'h2' | 'h3';
+    isBookmarked?: boolean;
+    showBookmark?: boolean;
+    bookmarkRedirect?: string;
 }) {
+    const { auth } = usePage<SharedPageProps>().props;
     const priceLabel = formatPriceLabel(event.min_price_idr);
     const specialTag = getSpecialTag(event);
     const dateParts = getEventDateParts(event.start_at);
@@ -120,9 +127,43 @@ export function EventCard({
         ? `${dateParts.day} ${formatTitleCaseMonth(dateParts.month)}`
         : formatCompactDateTimeId(event.start_at);
 
+    const handleBookmarkClick = (e: MouseEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!auth?.user) {
+            router.visit('/login');
+            return;
+        }
+        const query = bookmarkRedirect ? `?redirect=${encodeURIComponent(bookmarkRedirect)}` : '';
+        router.post(
+            `/events/${event.slug}/bookmark${query}`,
+            {},
+            {
+                preserveScroll: true,
+            },
+        );
+    };
+
     return (
         <article className="group relative flex h-full flex-col rounded-xl">
-            <EventPoster event={event} priority={priority} />
+            <div className="relative">
+                <EventPoster event={event} priority={priority} />
+                {showBookmark && (
+                    <button
+                        type="button"
+                        onClick={handleBookmarkClick}
+                        aria-label={isBookmarked ? `Hapus ${event.title} dari tersimpan` : `Simpan ${event.title}`}
+                        aria-pressed={isBookmarked}
+                        className={`absolute top-2.5 right-2.5 z-10 inline-flex size-9 cursor-pointer items-center justify-center rounded-full border shadow-sm backdrop-blur-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold ${
+                            isBookmarked
+                                ? 'border-unesa-gold bg-unesa-gold text-slate-950'
+                                : 'border-border/80 bg-card/90 text-foreground hover:bg-card'
+                        }`}
+                    >
+                        <Bookmark className={`size-4 ${isBookmarked ? 'fill-current' : ''}`} aria-hidden="true" />
+                    </button>
+                )}
+            </div>
 
             <div className="mt-3 flex flex-1 flex-col gap-1.5">
                 <HeadingTag className="line-clamp-2 text-[15px] leading-snug font-bold tracking-tight text-foreground transition-colors group-hover:text-primary sm:text-base">

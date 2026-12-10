@@ -1,5 +1,16 @@
-import { Link } from '@inertiajs/react';
-import { ArrowLeft, Building2, CalendarDays, CalendarPlus, Check, MapPin, Share2, Tag, Users } from 'lucide-react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import {
+    ArrowLeft,
+    Bookmark,
+    Building2,
+    CalendarDays,
+    CalendarPlus,
+    Check,
+    MapPin,
+    Share2,
+    Tag,
+    Users,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -7,9 +18,22 @@ import { AudienceBadge, CampusBadge, FacultyBadge } from '@/components/unesa/Cam
 import { CheckoutDrawer } from '@/components/unesa/CheckoutDrawer';
 import { StatusBanner } from '@/components/unesa/StatusBanner';
 import { AppLayout } from '@/layouts/AppLayout';
-import { CAMPUS_SHORT_LABELS, CATEGORY_LABELS, ORG_TYPE_LABELS, formatDateRangeId, posterUrl } from '@/lib/format';
+import {
+    CAMPUS_LABELS,
+    CAMPUS_SHORT_LABELS,
+    CATEGORY_LABELS,
+    ORG_TYPE_LABELS,
+    formatDateRangeId,
+    posterUrl,
+} from '@/lib/format';
 import { subscribePublicChannel } from '@/lib/reverbClient';
-import type { PublicEventDetail, PublicOrganizerSummary, PublicTier, TierQuotaUpdatedPayload } from '@/types/nesavent';
+import type {
+    PublicEventDetail,
+    PublicOrganizerSummary,
+    PublicTier,
+    SharedPageProps,
+    TierQuotaUpdatedPayload,
+} from '@/types/nesavent';
 
 export default function Show({
     event,
@@ -18,6 +42,7 @@ export default function Show({
     status_banner,
     can_checkout,
     user_unesa_eligible,
+    is_bookmarked = false,
     waitlisted_tier_ids = [],
     server_now_ts,
 }: {
@@ -27,9 +52,11 @@ export default function Show({
     status_banner: string | null;
     can_checkout: boolean;
     user_unesa_eligible: boolean;
+    is_bookmarked?: boolean;
     waitlisted_tier_ids?: number[];
     server_now_ts?: number;
 }) {
+    const { auth } = usePage<SharedPageProps>().props;
     const [tiers, setTiers] = useState<PublicTier[]>(initialTiers);
     const [copied, setCopied] = useState(false);
 
@@ -74,11 +101,58 @@ export default function Show({
         window.setTimeout(() => setCopied(false), 2000);
     };
 
+    const handleBookmark = () => {
+        if (!auth?.user) {
+            router.visit('/login');
+            return;
+        }
+        router.post(`/events/${event.slug}/bookmark`, {}, { preserveScroll: true });
+    };
+
     const imgUrl = posterUrl(event.poster_path);
     const canExportCalendar = event.status === 'published' || event.status === 'closed';
+    const minPrice = tiers.length > 0 ? Math.min(...tiers.map((t) => t.price_idr)) : undefined;
+
+    const jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'Event',
+        name: event.title,
+        description: event.summary,
+        startDate: event.start_at,
+        endDate: event.end_at,
+        eventAttendanceMode:
+            event.campus_location === 'online'
+                ? 'https://schema.org/OnlineEventAttendanceMode'
+                : 'https://schema.org/OfflineEventAttendanceMode',
+        eventStatus:
+            event.status === 'cancelled' ? 'https://schema.org/EventCancelled' : 'https://schema.org/EventScheduled',
+        location: {
+            '@type': 'Place',
+            name: `${event.venue_name}, ${CAMPUS_LABELS[event.campus_location] ?? event.campus_location}`,
+        },
+        organizer: {
+            '@type': 'Organization',
+            name: organizer.name,
+        },
+        ...(imgUrl ? { image: [imgUrl] } : {}),
+        ...(minPrice !== undefined
+            ? {
+                  offers: {
+                      '@type': 'Offer',
+                      price: minPrice,
+                      priceCurrency: 'IDR',
+                  },
+              }
+            : {}),
+    };
 
     return (
         <AppLayout title={event.title}>
+            {event.status !== 'draft' && (
+                <Head>
+                    <script type="application/ld+json">{JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>
+                </Head>
+            )}
             <div className="flex flex-col gap-6">
                 <div className="flex items-center justify-between gap-4">
                     <Link
@@ -89,21 +163,35 @@ export default function Show({
                         Katalog Event
                     </Link>
 
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={handleShare}
-                        aria-live="polite"
-                        className="min-h-10 gap-1.5 px-3"
-                    >
-                        {copied ? (
-                            <Check className="size-4 text-emerald-700" aria-hidden="true" />
-                        ) : (
-                            <Share2 className="size-4" aria-hidden="true" />
-                        )}
-                        <span>{copied ? 'Tautan disalin' : 'Bagikan'}</span>
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        <Button
+                            type="button"
+                            variant={is_bookmarked ? 'gold' : 'outline'}
+                            size="sm"
+                            aria-pressed={is_bookmarked}
+                            onClick={handleBookmark}
+                            className="min-h-10 gap-1.5 px-3"
+                        >
+                            <Bookmark className={`size-4 ${is_bookmarked ? 'fill-current' : ''}`} aria-hidden="true" />
+                            <span>{is_bookmarked ? 'Tersimpan' : 'Simpan'}</span>
+                        </Button>
+
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={handleShare}
+                            aria-live="polite"
+                            className="min-h-10 gap-1.5 px-3"
+                        >
+                            {copied ? (
+                                <Check className="size-4 text-emerald-700" aria-hidden="true" />
+                            ) : (
+                                <Share2 className="size-4" aria-hidden="true" />
+                            )}
+                            <span>{copied ? 'Tautan disalin' : 'Bagikan'}</span>
+                        </Button>
+                    </div>
                 </div>
 
                 <StatusBanner statusBanner={status_banner} />
@@ -262,6 +350,7 @@ export default function Show({
                             canCheckout={can_checkout}
                             userUnesaEligible={user_unesa_eligible}
                             waitlistedTierIds={waitlisted_tier_ids}
+                            customFields={event.custom_fields ?? []}
                             serverNowTs={server_now_ts}
                         />
                     </div>

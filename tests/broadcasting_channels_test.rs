@@ -193,6 +193,7 @@ async fn checkout_and_checkin_dispatch_expected_broadcast_events(app: Applicatio
         attendees: vec![app::models::OrderAttendee {
             name: "Budi Santoso".to_string(),
             nim: Some("23051204001".to_string()),
+            custom_answers: Default::default(),
         }],
         promo_code: None,
         now,
@@ -217,10 +218,12 @@ async fn checkout_and_checkin_dispatch_expected_broadcast_events(app: Applicatio
             app::models::OrderAttendee {
                 name: "Siti Aminah".to_string(),
                 nim: None,
+                custom_answers: Default::default(),
             },
             app::models::OrderAttendee {
                 name: "Rizky Pratama".to_string(),
                 nim: None,
+                custom_answers: Default::default(),
             },
         ],
         promo_code: None,

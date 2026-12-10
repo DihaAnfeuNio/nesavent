@@ -1,0 +1,18 @@
+{
+    "name": "Nesavent",
+    "short_name": "Nesavent",
+    "description": "Platform independen agenda, e-tiket QR, dan check-in kegiatan mahasiswa di lingkungan UNESA.",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#f8fafc",
+    "theme_color": "#0f2a5f",
+    "lang": "id",
+    "icons": [
+        {
+            "src": "/icon.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any maskable"
+        }
+    ]
+}

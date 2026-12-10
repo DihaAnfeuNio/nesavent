@@ -7,10 +7,17 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { formatCompactDateTimeId, formatRupiah } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { AudienceType, OrderAttendee, PublicTier, SharedPageProps } from '@/types/nesavent';
+import type {
+    AudienceType,
+    CustomRegistrationField,
+    OrderAttendee,
+    PublicTier,
+    SharedPageProps,
+} from '@/types/nesavent';
 
 function getTierWindowState(tier: PublicTier, nowMs: number) {
     const startsAtMs = tier.sales_start_at ? new Date(tier.sales_start_at).getTime() : null;
@@ -28,6 +35,7 @@ export function CheckoutDrawer({
     canCheckout,
     userUnesaEligible,
     waitlistedTierIds = [],
+    customFields = [],
     serverNowTs,
 }: {
     eventSlug: string;
@@ -36,6 +44,7 @@ export function CheckoutDrawer({
     canCheckout: boolean;
     userUnesaEligible: boolean;
     waitlistedTierIds?: number[];
+    customFields?: CustomRegistrationField[];
     serverNowTs?: number;
 }) {
     const page = usePage<SharedPageProps>();
@@ -67,7 +76,9 @@ export function CheckoutDrawer({
 
     const [selectedTierId, setSelectedTierId] = useState<number>(firstSelectableTier?.id ?? 0);
     const [quantity, setQuantity] = useState<number>(1);
-    const [attendees, setAttendees] = useState<OrderAttendee[]>([{ name: user?.name ?? '', nim: user?.nim ?? null }]);
+    const [attendees, setAttendees] = useState<OrderAttendee[]>([
+        { name: user?.name ?? '', nim: user?.nim ?? null, custom_answers: {} },
+    ]);
     const [promoCode, setPromoCode] = useState<string>('');
     const [submitting, setSubmitting] = useState(false);
     const [waitlistSubmitting, setWaitlistSubmitting] = useState(false);
@@ -88,9 +99,9 @@ export function CheckoutDrawer({
                 if (prev[i]) {
                     next.push(prev[i]);
                 } else if (i === 0 && user) {
-                    next.push({ name: user.name, nim: user.nim });
+                    next.push({ name: user.name, nim: user.nim, custom_answers: {} });
                 } else {
-                    next.push({ name: '', nim: null });
+                    next.push({ name: '', nim: null, custom_answers: {} });
                 }
             }
             return next;
@@ -110,6 +121,22 @@ export function CheckoutDrawer({
                     ? {
                           ...item,
                           [field]: field === 'nim' ? (val.trim() === '' ? null : val) : val,
+                      }
+                    : item,
+            ),
+        );
+    };
+
+    const updateAttendeeCustomAnswer = (idx: number, key: string, val: string) => {
+        setAttendees((prev) =>
+            prev.map((item, i) =>
+                i === idx
+                    ? {
+                          ...item,
+                          custom_answers: {
+                              ...item.custom_answers,
+                              [key]: val,
+                          },
                       }
                     : item,
             ),
@@ -422,6 +449,85 @@ export function CheckoutDrawer({
                                                     inputMode="numeric"
                                                 />
                                             </Field>
+                                            {customFields.map((cf) => {
+                                                const val = att.custom_answers?.[cf.key] ?? '';
+                                                const inputId = `att-cf-${idx}-${cf.key}`;
+                                                if (cf.field_type === 'select') {
+                                                    return (
+                                                        <Field key={cf.key}>
+                                                            <FieldLabel htmlFor={inputId}>
+                                                                {cf.label}
+                                                                {!cf.required && ' (Opsional)'}
+                                                            </FieldLabel>
+                                                            <Select
+                                                                id={inputId}
+                                                                required={cf.required}
+                                                                value={val}
+                                                                onChange={(e) =>
+                                                                    updateAttendeeCustomAnswer(
+                                                                        idx,
+                                                                        cf.key,
+                                                                        e.target.value,
+                                                                    )
+                                                                }
+                                                            >
+                                                                <option value="">Pilih jawaban...</option>
+                                                                {cf.options.map((opt) => (
+                                                                    <option key={opt} value={opt}>
+                                                                        {opt}
+                                                                    </option>
+                                                                ))}
+                                                            </Select>
+                                                        </Field>
+                                                    );
+                                                }
+                                                if (cf.field_type === 'checkbox') {
+                                                    return (
+                                                        <label
+                                                            key={cf.key}
+                                                            htmlFor={inputId}
+                                                            className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"
+                                                        >
+                                                            <input
+                                                                id={inputId}
+                                                                type="checkbox"
+                                                                required={cf.required}
+                                                                checked={val === 'Ya'}
+                                                                onChange={(e) =>
+                                                                    updateAttendeeCustomAnswer(
+                                                                        idx,
+                                                                        cf.key,
+                                                                        e.target.checked ? 'Ya' : 'Tidak',
+                                                                    )
+                                                                }
+                                                                className="size-4 accent-primary"
+                                                            />
+                                                            <span>
+                                                                {cf.label}
+                                                                {cf.required ? ' *' : ' (Opsional)'}
+                                                            </span>
+                                                        </label>
+                                                    );
+                                                }
+                                                return (
+                                                    <Field key={cf.key}>
+                                                        <FieldLabel htmlFor={inputId}>
+                                                            {cf.label}
+                                                            {!cf.required && ' (Opsional)'}
+                                                        </FieldLabel>
+                                                        <Input
+                                                            id={inputId}
+                                                            required={cf.required}
+                                                            maxLength={300}
+                                                            value={val}
+                                                            onChange={(e) =>
+                                                                updateAttendeeCustomAnswer(idx, cf.key, e.target.value)
+                                                            }
+                                                            placeholder={`Masukkan ${cf.label.toLowerCase()}`}
+                                                        />
+                                                    </Field>
+                                                );
+                                            })}
                                         </div>
                                     ))}
                                 </FieldGroup>

@@ -51,11 +51,14 @@ export default function Home({
     featured_banners,
     recommended_events,
     categories,
+    bookmarked_event_ids = [],
 }: {
     featured_banners: PublicEventCard[];
     recommended_events: PublicEventCard[];
     categories: HomeCategoryItem[];
+    bookmarked_event_ids?: number[];
 }) {
+    const bookmarkedSet = new Set(bookmarked_event_ids);
     const [activeSlide, setActiveSlide] = useState(0);
     const [isHoverOrFocus, setIsHoverOrFocus] = useState(false);
     const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
@@ -330,7 +333,15 @@ export default function Home({
                     {recommended_events.length > 0 ? (
                         <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
                             {recommended_events.map((ev, index) => (
-                                <EventCard key={ev.id} event={ev} priority={index < 3} headingLevel="h3" />
+                                <EventCard
+                                    key={ev.id}
+                                    event={ev}
+                                    priority={index < 3}
+                                    headingLevel="h3"
+                                    showBookmark
+                                    isBookmarked={bookmarkedSet.has(ev.id)}
+                                    bookmarkRedirect="/"
+                                />
                             ))}
                         </div>
                     ) : (

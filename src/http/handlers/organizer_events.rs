@@ -1,26 +1,32 @@
+use std::collections::{BTreeMap, HashSet};
+
 use laravel::http::{Query, Response, StatusCode, UploadedFile, header};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::storage;
-use laravel::time::Timestamp;
+use laravel::time::{Dates, Timestamp, ToSpan};
 use laravel::validation::ValidRequest;
 use serde::Serialize;
 
 use crate::domain::unesa::{
-    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrganizerMemberRole, OrganizerStatus,
-    unesa_reference_options,
+    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrderStatus, OrganizerMemberRole,
+    OrganizerStatus, TicketStatus, unesa_reference_options,
 };
-use crate::models::{Event, Organizer, TicketTier, User};
+use crate::jobs::SendEventAnnouncement;
+use crate::models::{
+    Event, EventAnnouncement, Order, Organizer, Ticket, TicketTier, User, parse_and_validate_custom_fields,
+};
 use crate::policies::{
     OrganizerMembership, can_create_organizer_event_with_role, can_export_organizer_attendees_with_role,
     can_mutate_organizer_event_with_role, can_view_organizer_event_with_role, resolve_user_organizer_membership,
     resolve_user_role_for_organizer,
 };
-use crate::services::audit::AuditContext;
+use crate::services::audit::{self, AuditContext};
 use crate::services::event_lifecycle::{
     LifecycleError, UpdateTierParams, UploadError, delete_event, delete_ticket_tier, is_safe_poster_filename,
-    poster_content_type, transition_event_status, update_ticket_tier, validate_and_store_poster,
+    poster_content_type, transition_event_status, update_ticket_tier, validate_and_store_certificate_bg,
+    validate_and_store_poster,
 };
 use crate::services::exports::build_attendees_csv;
 
@@ -68,6 +74,59 @@ pub struct EventUpsertInput {
     pub certificate_enabled: bool,
     #[validate(max_length(180).message("Judul khusus e-sertifikat maksimal 180 karakter."))]
     pub certificate_title_override: Option<String>,
+    pub certificate_bg: Option<UploadedFile>,
+    #[serde(default)]
+    pub remove_certificate_bg: bool,
+    pub custom_fields_json: Option<String>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct EventAnnouncementInput {
+    #[validate(
+        required.message("Judul pengumuman wajib diisi."),
+        min_length(3).message("Judul pengumuman minimal 3 karakter."),
+        max_length(150).message("Judul pengumuman maksimal 150 karakter.")
+    )]
+    pub subject: String,
+    #[validate(
+        required.message("Isi pengumuman wajib diisi."),
+        min_length(5).message("Isi pengumuman minimal 5 karakter."),
+        max_length(5000).message("Isi pengumuman maksimal 5000 karakter.")
+    )]
+    pub body: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TierAnalyticsItem {
+    pub id: i64,
+    pub name: String,
+    pub price_idr: i64,
+    pub quota: i64,
+    pub sold_count: i64,
+    pub reserved_count: i64,
+    pub revenue_idr: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DailySalesPoint {
+    pub date_iso: String,
+    pub tickets_sold: i64,
+    pub revenue_idr: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct EventAnalyticsProp {
+    pub total_quota: i64,
+    pub total_sold: i64,
+    pub total_reserved: i64,
+    pub total_checked_in: i64,
+    pub checkin_rate_pct: i64,
+    pub total_revenue_idr: i64,
+    pub total_discount_idr: i64,
+    pub unique_buyers: usize,
+    pub tier_breakdown: Vec<TierAnalyticsItem>,
+    pub daily_sales: Vec<DailySalesPoint>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -253,6 +312,13 @@ fn handle_upload_err(err: UploadError) -> laravel::Result<()> {
     }
 }
 
+fn handle_cert_bg_err(err: UploadError) -> laravel::Result<()> {
+    match err {
+        UploadError::InvalidPoster(message) => laravel::validation::invalid!(certificate_bg => message),
+        UploadError::Storage(msg) => Err(laravel::Error::from(std::io::Error::other(msg))),
+    }
+}
+
 fn normalize_optional_text(raw: Option<String>) -> Option<String> {
     raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
@@ -332,11 +398,29 @@ pub async fn store(
 
     validate_event_schedule(form.start_at, form.end_at)?;
 
+    let custom_fields_json = match parse_and_validate_custom_fields(form.custom_fields_json.as_deref()) {
+        Ok(val) => val,
+        Err(msg) => {
+            laravel::validation::invalid!(custom_fields_json => msg);
+        }
+    };
+
     let poster_path = match form.poster.as_ref() {
         Some(file) => match validate_and_store_poster(file).await {
             Ok(path) => Some(path),
             Err(err) => {
                 handle_upload_err(err)?;
+                unreachable!()
+            }
+        },
+        None => None,
+    };
+
+    let certificate_bg_path = match form.certificate_bg.as_ref() {
+        Some(file) => match validate_and_store_certificate_bg(file).await {
+            Ok(path) => Some(path),
+            Err(err) => {
+                handle_cert_bg_err(err)?;
                 unreachable!()
             }
         },
@@ -363,6 +447,8 @@ pub async fn store(
         status: EventStatus::Draft,
         certificate_enabled: form.certificate_enabled,
         certificate_title_override,
+        certificate_bg_path,
+        custom_fields_json,
     })
     .await?;
 
@@ -371,6 +457,87 @@ pub async fn store(
         "Event draf berhasil dibuat. Tambahkan tier tiket sebelum publikasi.",
     )?;
     Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
+}
+
+fn compute_event_analytics(event: &Event) -> EventAnalyticsProp {
+    let tiers: &[TicketTier] = &event.ticket_tiers;
+    let orders: &[Order] = &event.orders;
+    let tickets: &[Ticket] = &event.tickets;
+
+    let mut sorted_tiers: Vec<&TicketTier> = tiers.iter().collect();
+    sorted_tiers.sort_by_key(|t| (t.sort_order, t.id));
+
+    let total_quota: i64 = sorted_tiers.iter().map(|t| t.quota).sum();
+    let total_sold: i64 = sorted_tiers.iter().map(|t| t.sold_count).sum();
+    let total_reserved: i64 = sorted_tiers.iter().map(|t| t.reserved_count).sum();
+
+    let valid_tickets: Vec<&Ticket> = tickets.iter().filter(|t| t.status == TicketStatus::Valid).collect();
+    let total_valid = valid_tickets.len() as i64;
+    let total_checked_in = valid_tickets.iter().filter(|t| t.checked_in_at.is_some()).count() as i64;
+    let checkin_rate_pct = if total_valid > 0 {
+        ((total_checked_in * 100) / total_valid).clamp(0, 100)
+    } else {
+        0
+    };
+
+    let paid_orders: Vec<&Order> = orders.iter().filter(|o| o.status == OrderStatus::Paid).collect();
+    let total_revenue_idr: i64 = paid_orders.iter().map(|o| o.total_idr).sum();
+    let total_discount_idr: i64 = paid_orders.iter().map(|o| o.discount_idr).sum();
+    let unique_buyers = paid_orders.iter().map(|o| o.user_id).collect::<HashSet<i64>>().len();
+
+    let tier_breakdown: Vec<TierAnalyticsItem> = sorted_tiers
+        .into_iter()
+        .map(|tier| {
+            let revenue_idr = paid_orders
+                .iter()
+                .filter(|o| o.ticket_tier_id == tier.id)
+                .map(|o| o.total_idr)
+                .sum();
+            TierAnalyticsItem {
+                id: tier.id,
+                name: tier.name.clone(),
+                price_idr: tier.price_idr,
+                quota: tier.quota,
+                sold_count: tier.sold_count,
+                reserved_count: tier.reserved_count,
+                revenue_idr,
+            }
+        })
+        .collect();
+
+    let mut by_day: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+    for order in &paid_orders {
+        let ts = order.paid_at.unwrap_or(order.created_at).plus(7.hours());
+        let date_iso = ts.strftime("%Y-%m-%d").to_string();
+        let entry = by_day.entry(date_iso).or_insert((0, 0));
+        entry.0 += order.quantity;
+        entry.1 += order.total_idr;
+    }
+
+    let mut daily_sales: Vec<DailySalesPoint> = by_day
+        .into_iter()
+        .map(|(date_iso, (tickets_sold, revenue_idr))| DailySalesPoint {
+            date_iso,
+            tickets_sold,
+            revenue_idr,
+        })
+        .collect();
+    if daily_sales.len() > 14 {
+        daily_sales = daily_sales.split_off(daily_sales.len() - 14);
+    }
+
+    EventAnalyticsProp {
+        total_quota,
+        total_sold,
+        total_reserved,
+        total_checked_in,
+        checkin_rate_pct,
+        total_revenue_idr,
+        total_discount_idr,
+        unique_buyers,
+        tier_breakdown,
+        daily_sales,
+    }
 }
 
 /// Displays an organizer's event management detail page (`/organizer/events/{event}`).
@@ -384,6 +551,12 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) ->
     event
         .load((Event::ticket_tiers, Event::orders, Event::tickets, Event::promo_codes))
         .await?;
+    let announcements = EventAnnouncement::query()
+        .filter(EventAnnouncement::event_id.eq(event.id))
+        .order_by(EventAnnouncement::id.desc())
+        .get()
+        .await?;
+    let analytics = compute_event_analytics(&event);
     let is_suspended = organizer.status == OrganizerStatus::Suspended;
 
     Ok(inertia::render(
@@ -393,6 +566,8 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) ->
             organizer,
             member_role,
             is_suspended,
+            announcements,
+            analytics,
             options => unesa_reference_options(),
         },
     ))
@@ -427,6 +602,13 @@ pub async fn update_event(
 
     validate_event_schedule(form.start_at, form.end_at)?;
 
+    let custom_fields_json = match parse_and_validate_custom_fields(form.custom_fields_json.as_deref()) {
+        Ok(val) => val,
+        Err(msg) => {
+            laravel::validation::invalid!(custom_fields_json => msg);
+        }
+    };
+
     let next_poster = match form.poster.as_ref() {
         Some(file) => match validate_and_store_poster(file).await {
             Ok(path) => Some(path),
@@ -441,6 +623,21 @@ pub async fn update_event(
         event.poster_path.clone()
     } else {
         None
+    };
+
+    let (next_cert_bg, old_cert_bg) = if let Some(file) = form.certificate_bg.as_ref() {
+        let uploaded = match validate_and_store_certificate_bg(file).await {
+            Ok(path) => path,
+            Err(err) => {
+                handle_cert_bg_err(err)?;
+                unreachable!()
+            }
+        };
+        (Some(uploaded), event.certificate_bg_path.clone())
+    } else if form.remove_certificate_bg {
+        (None, event.certificate_bg_path.clone())
+    } else {
+        (event.certificate_bg_path.clone(), None)
     };
 
     let certificate_title_override = normalize_optional_text(form.certificate_title_override);
@@ -459,11 +656,16 @@ pub async fn update_event(
         end_at: form.end_at,
         certificate_enabled: form.certificate_enabled,
         certificate_title_override,
+        certificate_bg_path: next_cert_bg,
+        custom_fields_json,
     })
     .await?;
 
     if let Some(old_path) = old_poster {
         let _ = storage::disk("public")?.delete(&old_path).await;
+    }
+    if let Some(old_bg) = old_cert_bg {
+        let _ = storage::disk("public")?.delete(&old_bg).await;
     }
 
     inertia::flash("toast", "Detail event berhasil diperbarui.")?;
@@ -687,4 +889,76 @@ pub async fn serve_poster(request: Request) -> laravel::Result<Response> {
         bytes,
     )
         .into_response())
+}
+
+/// Safely serves uploaded custom JPEG certificate backgrounds (`/storage/certificates/{filename}`).
+pub async fn serve_certificate_bg(request: Request) -> laravel::Result<Response> {
+    let filename = request
+        .uri()
+        .path()
+        .strip_prefix("/storage/certificates/")
+        .unwrap_or_default();
+    if !is_safe_poster_filename(filename) || !filename.to_ascii_lowercase().ends_with(".jpg") {
+        return Err(laravel::abort(404));
+    }
+
+    let path = format!("certificates/{filename}");
+    let disk = storage::disk("public")?;
+    if !disk.exists(&path).await? {
+        return Err(laravel::abort(404));
+    }
+
+    let bytes = disk.get(&path).await?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+/// Dispatches an announcement email to all unique valid ticket holders (`POST /organizer/events/{event}/announcements`).
+pub async fn store_announcement(
+    Authenticated(user): Authenticated<User>,
+    event: Event,
+    input: ValidRequest<EventAnnouncementInput>,
+) -> laravel::Result<Redirect> {
+    let _ = require_event_mutator_organizer(&user, &event).await?;
+    let (form, request) = input.into_parts();
+
+    let announcement = create!(EventAnnouncement {
+        event_id: event.id,
+        sent_by_user_id: user.id,
+        subject: form.subject.trim().to_string(),
+        body: form.body.trim().to_string(),
+        recipient_count: 0,
+    })
+    .await?;
+
+    SendEventAnnouncement {
+        announcement_id: announcement.id,
+    }
+    .dispatch()
+    .await?;
+
+    let ip = request.ip().to_string();
+    let _ = audit::record(
+        Some(user.id),
+        "event.announcement_sent",
+        "event",
+        event.id,
+        serde_json::json!({
+            "announcement_id": announcement.id,
+            "subject": announcement.subject,
+        }),
+        Some(ip.as_str()),
+    )
+    .await;
+
+    inertia::flash("toast", "Pengumuman dikirimkan ke antrean pengiriman email peserta.")?;
+    Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
 }

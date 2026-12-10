@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
@@ -16,6 +18,8 @@ pub struct AttendeeFormItem {
     pub name: String,
     #[validate(max_length(20))]
     pub nim: Option<String>,
+    #[serde(default)]
+    pub custom_answers: BTreeMap<String, String>,
 }
 
 #[laravel::input]
@@ -65,6 +69,7 @@ pub async fn store(
         .map(|a| OrderAttendee {
             name: a.name,
             nim: a.nim,
+            custom_answers: a.custom_answers,
         })
         .collect();
 

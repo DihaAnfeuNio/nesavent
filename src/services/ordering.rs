@@ -12,7 +12,7 @@ use crate::domain::unesa::{
 };
 use crate::events::{OrderPaid, TierQuotaUpdated};
 use crate::jobs::NotifyWaitlistJob;
-use crate::models::{Order, OrderAttendee, TicketTier};
+use crate::models::{CustomRegistrationField, Order, OrderAttendee, TicketTier};
 use crate::services::db_tx::with_write_tx;
 use crate::services::payment::{PaymentProvider, active_provider};
 use crate::services::ticket_crypto::generate_ticket_code;
@@ -115,7 +115,11 @@ fn normalize_attendees(quantity: i64, attendees: Vec<OrderAttendee>) -> Result<V
             ));
         }
 
-        normalized.push(OrderAttendee { name, nim });
+        normalized.push(OrderAttendee {
+            name,
+            nim,
+            custom_answers: attendee.custom_answers.clone(),
+        });
     }
 
     Ok(normalized)
@@ -231,6 +235,77 @@ async fn release_user_expired_in_tx(now: Timestamp, user_id: i64) -> Result<Vec<
     release_expired_rows_in_tx(now, expired_rows).await
 }
 
+fn normalize_and_validate_custom_answers(
+    fields: &[CustomRegistrationField],
+    attendees: &mut [OrderAttendee],
+) -> Result<(), OrderError> {
+    if fields.is_empty() {
+        for attendee in attendees.iter_mut() {
+            attendee.custom_answers.clear();
+        }
+        return Ok(());
+    }
+
+    for (idx, attendee) in attendees.iter_mut().enumerate() {
+        let mut normalized = std::collections::BTreeMap::new();
+        for field in fields {
+            let raw = attendee.custom_answers.get(&field.key).map(|v| v.trim()).unwrap_or("");
+
+            match field.field_type.as_str() {
+                "checkbox" => {
+                    let accepted = matches!(raw.to_ascii_lowercase().as_str(), "ya" | "true" | "1" | "yes" | "on");
+                    if field.required && !accepted {
+                        return Err(OrderError::validation(
+                            "attendees",
+                            format!("Peserta #{} wajib menyetujui \"{}\".", idx + 1, field.label),
+                        ));
+                    }
+                    normalized.insert(field.key.clone(), if accepted { "Ya" } else { "Tidak" }.to_string());
+                }
+                "select" => {
+                    if raw.is_empty() {
+                        if field.required {
+                            return Err(OrderError::validation(
+                                "attendees",
+                                format!("Peserta #{} wajib memilih \"{}\".", idx + 1, field.label),
+                            ));
+                        }
+                        continue;
+                    }
+                    if !field.options.iter().any(|opt| opt == raw) {
+                        return Err(OrderError::validation(
+                            "attendees",
+                            format!("Pilihan \"{}\" untuk peserta #{} tidak valid.", field.label, idx + 1),
+                        ));
+                    }
+                    normalized.insert(field.key.clone(), raw.to_string());
+                }
+                _ => {
+                    if raw.is_empty() {
+                        if field.required {
+                            return Err(OrderError::validation(
+                                "attendees",
+                                format!("Peserta #{} wajib mengisi \"{}\".", idx + 1, field.label),
+                            ));
+                        }
+                        continue;
+                    }
+                    if raw.chars().count() > 300 {
+                        return Err(OrderError::validation(
+                            "attendees",
+                            format!("Jawaban \"{}\" maksimal 300 karakter.", field.label),
+                        ));
+                    }
+                    normalized.insert(field.key.clone(), raw.to_string());
+                }
+            }
+        }
+        attendee.custom_answers = normalized;
+    }
+
+    Ok(())
+}
+
 async fn insert_issued_tickets(
     order_id: i64,
     event_id: i64,
@@ -242,14 +317,23 @@ async fn insert_issued_tickets(
     for attendee in attendees {
         let attendee_name = &attendee.name;
         let attendee_nim = &attendee.nim;
+        let custom_answers_json: Option<String> = if attendee.custom_answers.is_empty() {
+            None
+        } else {
+            Some(
+                serde_json::to_string(&attendee.custom_answers)
+                    .map_err(|err| OrderError::Internal(format!("Gagal menyimpan jawaban peserta: {err}")))?,
+            )
+        };
         let mut inserted = false;
         for _ in 0..8 {
             let ticket_code = generate_ticket_code();
+            let custom_answers_json = custom_answers_json.clone();
             let res = db::transaction(async |_| {
                 db::query!(
                     "INSERT INTO tickets \
-                     (order_id, event_id, ticket_tier_id, user_id, ticket_code, attendee_name, attendee_nim, status, created_at, updated_at) \
-                     VALUES ({order_id}, {event_id}, {ticket_tier_id}, {user_id}, {ticket_code}, {attendee_name}, {attendee_nim}, 'valid', {now}, {now})"
+                     (order_id, event_id, ticket_tier_id, user_id, ticket_code, attendee_name, attendee_nim, custom_answers_json, status, created_at, updated_at) \
+                     VALUES ({order_id}, {event_id}, {ticket_tier_id}, {user_id}, {ticket_code}, {attendee_name}, {attendee_nim}, {custom_answers_json}, 'valid', {now}, {now})"
                 )
                 .insert()
                 .await
@@ -322,8 +406,6 @@ pub async fn release_expired_orders_task() -> laravel::Result<()> {
 /// Atomically reserves paid tickets (15-min hold) or issues free/100%-discounted tickets immediately.
 pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, OrderError> {
     let attendees = normalize_attendees(params.quantity, params.attendees)?;
-    let attendees_json = serde_json::to_string(&attendees)
-        .map_err(|err| OrderError::Internal(format!("Gagal memproses data peserta: {err}")))?;
 
     let promo_code_normalized = params
         .promo_code
@@ -340,10 +422,10 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
     let quantity = params.quantity;
 
     let (order_id, released_tiers) = with_write_tx::<(i64, Vec<(i64, i64)>), OrderError, _, _>(|| {
-        let attendees_json = attendees_json.clone();
         let promo_code_normalized = promo_code_normalized.clone();
-        let attendees = &attendees;
+        let attendees = attendees.clone();
         async move {
+            let mut attendees = attendees;
             // Reclaim any expired pending holds on this tier or user before checking quota or user caps.
             let mut released_tiers = release_expired_in_tx(now, Some(ticket_tier_id)).await?;
             released_tiers.extend(release_user_expired_in_tx(now, user_id).await?);
@@ -370,9 +452,10 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
                 event_status: String,
                 audience_type: String,
                 org_status: String,
+                custom_fields_json: Option<String>,
             }
             let event_row: Option<EventOrgRow> = db::query!(
-                "SELECT e.status AS event_status, e.audience_type, o.status AS org_status \
+                "SELECT e.status AS event_status, e.audience_type, o.status AS org_status, e.custom_fields_json \
                  FROM events e INNER JOIN organizers o ON o.id = e.organizer_id \
                  WHERE e.id = {event_id}"
             )
@@ -381,6 +464,15 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
             let Some(event) = event_row else {
                 return Err(OrderError::NotFound("Event tidak ditemukan.".into()));
             };
+
+            let custom_fields: Vec<CustomRegistrationField> = event
+                .custom_fields_json
+                .as_deref()
+                .and_then(|raw| serde_json::from_str(raw).ok())
+                .unwrap_or_default();
+            normalize_and_validate_custom_answers(&custom_fields, &mut attendees)?;
+            let attendees_json = serde_json::to_string(&attendees)
+                .map_err(|err| OrderError::Internal(format!("Gagal memproses data peserta: {err}")))?;
 
             if event.event_status != EventStatus::Published.as_str() {
                 return Err(OrderError::validation(
@@ -641,7 +733,7 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
                     event_id,
                     ticket_tier_id,
                     user_id,
-                    attendees,
+                    &attendees,
                     now,
                 )
                 .await?;

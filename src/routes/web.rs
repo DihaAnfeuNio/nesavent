@@ -3,8 +3,8 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, auth, certificates, checkin, checkout, events, my_tickets, organizer_application, organizer_events,
-    organizer_team, organizers, pages, profile, promo_codes, verification, waitlist,
+    admin, auth, bookmarks, certificates, checkin, checkout, events, my_tickets, organizer_application,
+    organizer_events, organizer_team, organizers, pages, profile, promo_codes, seo, verification, waitlist,
 };
 use crate::http::middleware::{
     require_admin, require_approved_organizer, require_organizer_event_exporter, require_organizer_event_mutator,
@@ -27,7 +27,13 @@ pub fn routes(route: &mut Router) {
     route.get("/tentang", pages::about);
     route.get("/privacy", pages::privacy);
     route.get("/terms", pages::terms);
+    route.get("/robots.txt", seo::robots);
+    route.get("/sitemap.xml", seo::sitemap);
     route.get("/storage/posters/{filename}", organizer_events::serve_poster);
+    route.get(
+        "/storage/certificates/{filename}",
+        organizer_events::serve_certificate_bg,
+    );
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", auth::show_login);
@@ -51,6 +57,8 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(6).bucket("verification-verify"));
 
         route.get("/tickets", my_tickets::index);
+        route.get("/saved", bookmarks::index);
+        route.post("/events/{event}/bookmark", bookmarks::toggle);
         route.get("/tickets/{ticket}/certificate.pdf", certificates::download);
         route
             .post("/events/{event}/checkout", checkout::store)
@@ -106,6 +114,12 @@ pub fn routes(route: &mut Router) {
             route.post("/organizer/events/{event}/promos", promo_codes::store);
             route.patch("/organizer/events/{event}/promos/{promo}", promo_codes::update);
             route.delete("/organizer/events/{event}/promos/{promo}", promo_codes::destroy);
+            route
+                .post(
+                    "/organizer/events/{event}/announcements",
+                    organizer_events::store_announcement,
+                )
+                .middleware(Throttle::per_minute(5).bucket("event-announcements"));
         });
         route.middleware(require_organizer_event_scanner).group(|route| {
             route.get("/organizer/events/{event}/check-in", checkin::index);

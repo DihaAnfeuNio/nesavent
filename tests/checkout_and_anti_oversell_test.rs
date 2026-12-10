@@ -447,6 +447,7 @@ async fn checkout_ten_way_concurrency_prevents_oversell_and_expiry_release_is_id
                                 attendees: vec![app::models::OrderAttendee {
                                     name: format!("Peserta {user_id}"),
                                     nim: None,
+                                    custom_answers: Default::default(),
                                 }],
                                 promo_code: None,
                                 now: laravel::now().timestamp(),
@@ -511,10 +512,12 @@ async fn checkout_ten_way_concurrency_prevents_oversell_and_expiry_release_is_id
                     app::models::OrderAttendee {
                         name: "Buyer Reclaim 1".into(),
                         nim: None,
+                        custom_answers: Default::default(),
                     },
                     app::models::OrderAttendee {
                         name: "Buyer Reclaim 2".into(),
                         nim: None,
+                        custom_answers: Default::default(),
                     },
                 ],
                 promo_code: None,

@@ -14,6 +14,7 @@ pub struct Ticket {
     pub ticket_code: String,
     pub attendee_name: String,
     pub attendee_nim: Option<String>,
+    pub custom_answers_json: Option<String>,
     #[default]
     pub status: TicketStatus,
     pub checked_in_at: Option<Timestamp>,

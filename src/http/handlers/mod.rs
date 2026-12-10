@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod auth;
+pub mod bookmarks;
 pub mod certificates;
 pub mod checkin;
 pub mod checkout;
@@ -13,6 +14,7 @@ pub mod pages;
 pub mod payment_webhooks;
 pub mod profile;
 pub mod promo_codes;
+pub mod seo;
 pub mod verification;
 pub mod waitlist;
 pub mod welcome;
