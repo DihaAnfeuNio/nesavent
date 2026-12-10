@@ -96,6 +96,7 @@ export interface SharedDomainsProp {
     public_origin: string;
     dashboard_origin: string;
     is_subdomain_split: boolean;
+    is_dashboard_host?: boolean;
 }
 
 export interface SharedPageProps {

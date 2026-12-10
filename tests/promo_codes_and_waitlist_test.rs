@@ -4,7 +4,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use app::domain::unesa::{EventStatus, OrderStatus, PaymentMethod, PromoDiscountType};
 use app::jobs::NotifyWaitlistJob;
 use app::models::{
-    Event, EventWaitlist, Order, OrderAttendee, Organizer, OrganizerMember, PromoCode, Ticket, TicketTier, User,
+    AuditLog, Event, EventWaitlist, Order, OrderAttendee, Organizer, OrganizerMember, PromoCode, Ticket, TicketTier,
+    User,
 };
 use app::services::event_lifecycle::transition_event_status;
 use app::services::ordering::{
@@ -444,6 +445,15 @@ async fn organizer_promo_crud_rbac_and_discount_checkout_math_work(app: Applicat
         .await
         .assert_redirect();
     app.assert_model_missing(&unused_promo).await;
+
+    let promo_audit_actions: Vec<String> = AuditLog::query()
+        .filter(AuditLog::target_type.eq("promo_code"))
+        .order_by(AuditLog::id.asc())
+        .pluck(AuditLog::action)
+        .await?;
+    assert!(promo_audit_actions.contains(&"promo.create".to_string()));
+    assert!(promo_audit_actions.contains(&"promo.update".to_string()));
+    assert!(promo_audit_actions.contains(&"promo.delete".to_string()));
 
     // Scanner cannot delete promos (403); suspended organizer cannot mutate promos (403)
     app.delete(format!("/organizer/events/{}/promos/{}", event.slug, fixed_promo.id))

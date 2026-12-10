@@ -73,14 +73,16 @@ pub struct SharedDomainsProp {
     pub public_origin: String,
     pub dashboard_origin: String,
     pub is_subdomain_split: bool,
+    pub is_dashboard_host: bool,
 }
 
-impl From<&ResolvedDomains> for SharedDomainsProp {
-    fn from(domains: &ResolvedDomains) -> Self {
+impl SharedDomainsProp {
+    pub fn from_request(domains: &ResolvedDomains, host_header: Option<&str>) -> Self {
         Self {
             public_origin: domains.public_origin.clone(),
             dashboard_origin: domains.dashboard_origin.clone(),
             is_subdomain_split: domains.is_subdomain_split,
+            is_dashboard_host: domains.is_dashboard_request(host_header),
         }
     }
 }
@@ -99,7 +101,8 @@ impl inertia::Middleware for HandleInertiaRequests {
             user: user.as_ref().map(AuthUserProp::from),
             organizer: membership.as_ref().map(AuthOrganizerProp::from),
         };
-        let domains = SharedDomainsProp::from(&AppDomainsConfig::resolve(&laravel::config()));
+        let resolved_domains = AppDomainsConfig::resolve(&laravel::config());
+        let domains = SharedDomainsProp::from_request(&resolved_domains, request.header("host"));
 
         Ok(props! {
             name => laravel::config().app.name.clone(),

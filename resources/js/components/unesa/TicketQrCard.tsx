@@ -21,7 +21,17 @@ import type { MyTicketItem } from '@/types/nesavent';
 
 function wrapCanvasLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
     const words = text.trim().split(/\s+/).filter(Boolean);
-    if (words.length === 0) return [];
+    if (words.length === 0 || maxLines <= 0) return [];
+
+    const truncateWithEllipsis = (raw: string): string => {
+        if (ctx.measureText(raw).width <= maxWidth) return raw;
+        let trimmed = raw;
+        while (trimmed.length > 1 && ctx.measureText(`${trimmed}...`).width > maxWidth) {
+            trimmed = trimmed.slice(0, -1).trimEnd();
+        }
+        return `${trimmed}...`;
+    };
+
     const lines: string[] = [];
     let current = words[0];
 
@@ -30,21 +40,17 @@ function wrapCanvasLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: 
         if (ctx.measureText(candidate).width <= maxWidth) {
             current = candidate;
         } else {
-            lines.push(current);
-            current = words[i];
-            if (lines.length === maxLines - 1) {
-                const rest = [current, ...words.slice(i + 1)].join(' ');
-                let trimmed = rest;
-                while (trimmed.length > 1 && ctx.measureText(`${trimmed}...`).width > maxWidth) {
-                    trimmed = trimmed.slice(0, -1).trimEnd();
-                }
-                lines.push(rest === trimmed ? trimmed : `${trimmed}...`);
+            if (lines.length >= maxLines - 1) {
+                const rest = [current, ...words.slice(i)].join(' ');
+                lines.push(truncateWithEllipsis(rest));
                 return lines;
             }
+            lines.push(current);
+            current = words[i];
         }
     }
 
-    lines.push(current);
+    lines.push(truncateWithEllipsis(current));
     return lines;
 }
 

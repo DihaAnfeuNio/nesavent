@@ -447,7 +447,12 @@ pub async fn calendar_ics(mut event: Event) -> laravel::Result<Response> {
         "{}\n\nPenyelenggara: {}\n\n{}",
         event.summary, org.name, event.description
     );
-    let event_url = route!(show, &event)?;
+    let raw_url = route!(show, &event)?;
+    let event_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+        raw_url
+    } else {
+        format!("{}{}", laravel::config().app.url.trim_end_matches('/'), raw_url)
+    };
 
     let lines = [
         "BEGIN:VCALENDAR".to_string(),

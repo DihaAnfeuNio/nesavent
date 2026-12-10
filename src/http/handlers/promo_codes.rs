@@ -1,6 +1,5 @@
 use laravel::db::{self, col};
 use laravel::inertia;
-use laravel::model::create;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::{Sometimes, ValidRequest};
@@ -87,48 +86,82 @@ pub async fn store(
 
     let expires_at = parse_optional_timestamp("expires_at", form.expires_at.as_deref())?;
 
-    let existing = PromoCode::query()
-        .filter(PromoCode::event_id.eq(event.id) & PromoCode::code.eq(&code))
-        .exists()
-        .await?;
-    if existing {
-        laravel::validation::invalid!(code => "Kode promo tersebut sudah terdaftar pada event ini.");
+    #[derive(Debug)]
+    enum StoreErr {
+        Duplicate,
+        Db(laravel::Error),
     }
 
-    let promo = match create!(PromoCode {
-        event_id: event.id,
-        code: code.clone(),
-        discount_type: form.discount_type,
-        discount_value: form.discount_value,
-        max_uses: form.max_uses,
-        used_count: 0,
-        expires_at,
-        is_active: form.is_active,
+    impl From<laravel::Error> for StoreErr {
+        fn from(err: laravel::Error) -> Self {
+            Self::Db(err)
+        }
+    }
+
+    let event_id = event.id;
+    let actor_id = user.id;
+    let discount_type_str = form.discount_type.as_str();
+    let discount_value = form.discount_value;
+    let max_uses = form.max_uses;
+    let is_active = form.is_active;
+    let ip = request.ip().to_string();
+    let now = laravel::now().timestamp();
+
+    let res = with_write_tx::<(), StoreErr, _, _>(|| {
+        let code = code.clone();
+        let ip = ip.clone();
+        async move {
+            let existing = db::table("promo_codes")
+                .filter(col("event_id").eq(event_id) & col("code").eq(&code))
+                .exists()
+                .await?;
+            if existing {
+                return Err(StoreErr::Duplicate);
+            }
+
+            let promo_id = match db::query!(
+                "INSERT INTO promo_codes \
+                 (event_id, code, discount_type, discount_value, max_uses, used_count, expires_at, is_active, created_at, updated_at) \
+                 VALUES ({event_id}, {code}, {discount_type_str}, {discount_value}, {max_uses}, 0, {expires_at}, {is_active}, {now}, {now}) \
+                 RETURNING id"
+            )
+            .insert_returning_id()
+            .await
+            {
+                Ok(Some(id)) => id,
+                Ok(None) => return Err(laravel::abort(500).into()),
+                Err(err) if db::is_unique_violation(&err) => return Err(StoreErr::Duplicate),
+                Err(err) => return Err(StoreErr::Db(err)),
+            };
+
+            audit::record_in_tx(
+                Some(actor_id),
+                "promo.create",
+                "promo_code",
+                promo_id,
+                serde_json::json!({
+                    "event_id": event_id,
+                    "code": code,
+                    "discount_type": discount_type_str,
+                    "discount_value": discount_value,
+                    "max_uses": max_uses,
+                }),
+                Some(&ip),
+            )
+            .await?;
+
+            Ok(())
+        }
     })
-    .await
-    {
-        Ok(promo) => promo,
-        Err(err) if db::is_unique_violation(&err) => {
+    .await;
+
+    match res {
+        Ok(()) => {}
+        Err(StoreErr::Duplicate) => {
             laravel::validation::invalid!(code => "Kode promo tersebut sudah terdaftar pada event ini.");
         }
-        Err(err) => return Err(err),
-    };
-
-    audit::record(
-        Some(user.id),
-        "promo.create",
-        "promo_code",
-        promo.id,
-        serde_json::json!({
-            "event_id": event.id,
-            "code": promo.code,
-            "discount_type": promo.discount_type.as_str(),
-            "discount_value": promo.discount_value,
-            "max_uses": promo.max_uses,
-        }),
-        Some(&request.ip().to_string()),
-    )
-    .await?;
+        Err(StoreErr::Db(err)) => return Err(err),
+    }
 
     inertia::flash("toast", "Kode promo berhasil ditambahkan.")?;
     Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
@@ -160,7 +193,10 @@ pub async fn update(
 
     let now = laravel::now().timestamp();
     let promo_id = promo.id;
+    let promo_code = promo.code.clone();
     let event_id = event.id;
+    let actor_id = user.id;
+    let ip = request.ip().to_string();
     let requested_active = form.is_active;
     let requested_max_uses = form.max_uses;
 
@@ -177,54 +213,73 @@ pub async fn update(
         }
     }
 
-    let outcome = with_write_tx::<(bool, i64), UpdateErr, _, _>(|| async {
-        #[derive(db::FromRow)]
-        struct PromoRow {
-            used_count: i64,
-            max_uses: i64,
-            is_active: bool,
-            expires_at: Option<Timestamp>,
-        }
+    let outcome = with_write_tx::<(), UpdateErr, _, _>(|| {
+        let promo_code = promo_code.clone();
+        let ip = ip.clone();
+        async move {
+            #[derive(db::FromRow)]
+            struct PromoRow {
+                used_count: i64,
+                max_uses: i64,
+                is_active: bool,
+                expires_at: Option<Timestamp>,
+            }
 
-        let row: Option<PromoRow> = db::table("promo_codes")
-            .select(["used_count", "max_uses", "is_active", "expires_at"])
-            .filter(col("id").eq(promo_id) & col("event_id").eq(event_id))
-            .lock_for_update()
-            .first()
+            let row: Option<PromoRow> = db::table("promo_codes")
+                .select(["used_count", "max_uses", "is_active", "expires_at"])
+                .filter(col("id").eq(promo_id) & col("event_id").eq(event_id))
+                .lock_for_update()
+                .first()
+                .await?;
+
+            let Some(row) = row else {
+                return Err(UpdateErr::NotFound);
+            };
+
+            let next_active = requested_active.unwrap_or(row.is_active);
+            let next_max_uses = requested_max_uses.unwrap_or(row.max_uses);
+            if next_max_uses < row.used_count {
+                return Err(UpdateErr::MaxUsesTooLow(row.used_count));
+            }
+            let next_expires_at = match parsed_expires_patch {
+                None => row.expires_at,
+                Some(explicit) => explicit,
+            };
+
+            let updated = db::query!(
+                "UPDATE promo_codes \
+                 SET is_active = {next_active}, max_uses = {next_max_uses}, expires_at = {next_expires_at}, updated_at = {now} \
+                 WHERE id = {promo_id} AND event_id = {event_id} AND used_count <= {next_max_uses}"
+            )
+            .update()
             .await?;
 
-        let Some(row) = row else {
-            return Err(UpdateErr::NotFound);
-        };
+            if updated != 1 {
+                return Err(UpdateErr::MaxUsesTooLow(row.used_count));
+            }
 
-        let next_active = requested_active.unwrap_or(row.is_active);
-        let next_max_uses = requested_max_uses.unwrap_or(row.max_uses);
-        if next_max_uses < row.used_count {
-            return Err(UpdateErr::MaxUsesTooLow(row.used_count));
+            audit::record_in_tx(
+                Some(actor_id),
+                "promo.update",
+                "promo_code",
+                promo_id,
+                serde_json::json!({
+                    "event_id": event_id,
+                    "code": promo_code,
+                    "is_active": next_active,
+                    "max_uses": next_max_uses,
+                }),
+                Some(&ip),
+            )
+            .await?;
+
+            Ok(())
         }
-        let next_expires_at = match parsed_expires_patch {
-            None => row.expires_at,
-            Some(explicit) => explicit,
-        };
-
-        let updated = db::query!(
-            "UPDATE promo_codes \
-             SET is_active = {next_active}, max_uses = {next_max_uses}, expires_at = {next_expires_at}, updated_at = {now} \
-             WHERE id = {promo_id} AND event_id = {event_id} AND used_count <= {next_max_uses}"
-        )
-        .update()
-        .await?;
-
-        if updated != 1 {
-            return Err(UpdateErr::MaxUsesTooLow(row.used_count));
-        }
-
-        Ok((next_active, next_max_uses))
     })
     .await;
 
-    let (next_active, next_max_uses) = match outcome {
-        Ok(res) => res,
+    match outcome {
+        Ok(()) => {}
         Err(UpdateErr::NotFound) => return Err(laravel::abort(404)),
         Err(UpdateErr::MaxUsesTooLow(used)) => {
             laravel::validation::invalid!(
@@ -232,22 +287,7 @@ pub async fn update(
             );
         }
         Err(UpdateErr::Db(err)) => return Err(err),
-    };
-
-    audit::record(
-        Some(user.id),
-        "promo.update",
-        "promo_code",
-        promo.id,
-        serde_json::json!({
-            "event_id": event.id,
-            "code": promo.code,
-            "is_active": next_active,
-            "max_uses": next_max_uses,
-        }),
-        Some(&request.ip().to_string()),
-    )
-    .await?;
+    }
 
     inertia::flash("toast", "Kode promo berhasil diperbarui.")?;
     Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))
@@ -271,6 +311,8 @@ pub async fn destroy(
     let promo_id = promo.id;
     let event_id = event.id;
     let promo_code = promo.code.clone();
+    let actor_id = user.id;
+    let ip = request.ip().to_string();
 
     enum DeleteOutcome {
         Deleted,
@@ -278,25 +320,42 @@ pub async fn destroy(
         NotFound,
     }
 
-    let outcome = with_write_tx::<DeleteOutcome, laravel::Error, _, _>(|| async {
-        let deleted =
-            db::query!("DELETE FROM promo_codes WHERE id = {promo_id} AND event_id = {event_id} AND used_count = 0")
-                .delete()
-                .await?;
-
-        if deleted == 1 {
-            return Ok(DeleteOutcome::Deleted);
-        }
-
-        let exists = db::table("promo_codes")
-            .filter(col("id").eq(promo_id) & col("event_id").eq(event_id))
-            .exists()
+    let outcome = with_write_tx::<DeleteOutcome, laravel::Error, _, _>(|| {
+        let promo_code = promo_code.clone();
+        let ip = ip.clone();
+        async move {
+            let deleted = db::query!(
+                "DELETE FROM promo_codes WHERE id = {promo_id} AND event_id = {event_id} AND used_count = 0"
+            )
+            .delete()
             .await?;
 
-        if exists {
-            Ok(DeleteOutcome::InUse)
-        } else {
-            Ok(DeleteOutcome::NotFound)
+            if deleted == 1 {
+                audit::record_in_tx(
+                    Some(actor_id),
+                    "promo.delete",
+                    "promo_code",
+                    promo_id,
+                    serde_json::json!({
+                        "event_id": event_id,
+                        "code": promo_code,
+                    }),
+                    Some(&ip),
+                )
+                .await?;
+                return Ok(DeleteOutcome::Deleted);
+            }
+
+            let exists = db::table("promo_codes")
+                .filter(col("id").eq(promo_id) & col("event_id").eq(event_id))
+                .exists()
+                .await?;
+
+            if exists {
+                Ok(DeleteOutcome::InUse)
+            } else {
+                Ok(DeleteOutcome::NotFound)
+            }
         }
     })
     .await?;
@@ -310,19 +369,6 @@ pub async fn destroy(
         }
         DeleteOutcome::Deleted => {}
     }
-
-    audit::record(
-        Some(user.id),
-        "promo.delete",
-        "promo_code",
-        promo_id,
-        serde_json::json!({
-            "event_id": event.id,
-            "code": promo_code,
-        }),
-        Some(&request.ip().to_string()),
-    )
-    .await?;
 
     inertia::flash("toast", "Kode promo berhasil dihapus.")?;
     Ok(Redirect::to(format!("/organizer/events/{}", event.slug)))

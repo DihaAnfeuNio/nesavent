@@ -263,7 +263,20 @@ async fn event_calendar_ics_returns_valid_icalendar_for_published_and_closed_and
     assert!(body.contains("SUMMARY:Seminar Teknologi\\, Cloud\\; dan AI\r\n"));
     assert!(body.contains("LOCATION:Auditorium A1\\, Gedung Teknik\\, Kampus 1 Ketintang (Surabaya)\r\n"));
     assert!(body.contains("DESCRIPTION:"));
-    assert!(body.contains("URL:"));
+    let unfolded = body.replace("\r\n ", "");
+    let url_line = unfolded
+        .lines()
+        .find(|l| l.starts_with("URL:"))
+        .expect("URL line must exist in ICS");
+    assert!(
+        url_line.starts_with("URL:http://") || url_line.starts_with("URL:https://"),
+        "ICS URL must be absolute, got: {url_line}"
+    );
+    assert_eq!(
+        url_line.matches("://").count(),
+        1,
+        "ICS URL must not duplicate scheme/origin: {url_line}"
+    );
     assert!(body.contains("END:VEVENT\r\n"));
     assert!(body.ends_with("END:VCALENDAR\r\n"));
     assert!(!body.to_ascii_lowercase().contains("resmi unesa"));

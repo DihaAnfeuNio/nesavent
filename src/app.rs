@@ -24,8 +24,14 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, config| {
+            let domains_config = config.section::<AppDomainsConfig>();
             let domains = AppDomainsConfig::resolve(config);
-            if domains.is_subdomain_split {
+            if domains.is_subdomain_split
+                || domains_config
+                    .app_domain
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty())
+            {
                 let trusted = domains.trusted_hosts(&config.app.url);
                 if !trusted.is_empty() {
                     middleware.trust_hosts(trusted);

@@ -41,6 +41,7 @@ async fn single_host_fallback_serves_all_routes_without_redirects_or_noindex(app
         .assert_inertia()
         .scope("domains", |d| {
             d.equals("is_subdomain_split", false)
+                .equals("is_dashboard_host", false)
                 .has("public_origin")
                 .has("dashboard_origin")
         });
@@ -160,19 +161,44 @@ async fn split_domain_routes_redirect_across_hosts_and_set_noindex_on_dashboard(
             d.equals("public_origin", "https://nesavent.id")
                 .equals("dashboard_origin", "https://dashboard.nesavent.id")
                 .equals("is_subdomain_split", true)
+                .equals("is_dashboard_host", true)
         });
 
-    // Shared routes work on both hosts; dashboard host still sets noindex
+    // Public host exposes is_dashboard_host = false
+    app.get("/")
+        .header("host", "nesavent.id")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .scope("domains", |d| {
+            d.equals("is_subdomain_split", true)
+                .equals("is_dashboard_host", false)
+                .etc()
+        });
+
+    // Shared routes work on both hosts; dashboard host sets noindex AND is_dashboard_host = true
     app.get("/login")
         .header("host", "nesavent.id")
         .await
         .assert_ok()
-        .assert_header_missing("x-robots-tag");
+        .assert_header_missing("x-robots-tag")
+        .assert_inertia()
+        .scope("domains", |d| d.equals("is_dashboard_host", false).etc());
     app.get("/login")
         .header("host", "dashboard.nesavent.id")
         .await
         .assert_ok()
-        .assert_header("x-robots-tag", "noindex, nofollow");
+        .assert_header("x-robots-tag", "noindex, nofollow")
+        .assert_inertia()
+        .scope("domains", |d| d.equals("is_dashboard_host", true).etc());
+    app.get("/profile/unesa")
+        .acting_as(&org_owner)
+        .header("host", "dashboard.nesavent.id")
+        .await
+        .assert_ok()
+        .assert_header("x-robots-tag", "noindex, nofollow")
+        .assert_inertia()
+        .scope("domains", |d| d.equals("is_dashboard_host", true).etc());
     app.get("/up").header("host", "dashboard.nesavent.id").await.assert_ok();
 
     Ok(())
@@ -287,6 +313,35 @@ async fn domain_resolution_matches_case_insensitively_and_rejects_mismatched_por
         .await
         .assert_ok()
         .assert_header_missing("x-robots-tag");
+
+    Ok(())
+}
+
+fn app_domain_only_app() -> Application {
+    app::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs([
+            ("APP_ENV", "production"),
+            ("APP_KEY", "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+            ("DB_CONNECTION", "sqlite"),
+            ("DATABASE_URL", "sqlite::memory:"),
+            ("SESSION_DRIVER", "memory"),
+            ("APP_URL", "https://portal.nesavent.id"),
+            ("APP_DOMAIN", "custom.nesavent.id"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = app_domain_only_app)]
+async fn app_domain_without_dashboard_domain_registers_trust_hosts(app: Application) -> laravel::Result<()> {
+    app.get("/login").header("host", "custom.nesavent.id").await.assert_ok();
+
+    let untrusted = app.get("/login").header("host", "evil.example.com").await;
+    assert_ne!(
+        untrusted.status(),
+        StatusCode::OK,
+        "untrusted Host header must be rejected when APP_DOMAIN is configured"
+    );
 
     Ok(())
 }

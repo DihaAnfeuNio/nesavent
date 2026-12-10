@@ -47,7 +47,7 @@ fn parse_idr_amount_value(val: &Value) -> Option<i64> {
             } else if let Some(u) = n.as_u64() {
                 i64::try_from(u).ok()
             } else if let Some(f) = n.as_f64() {
-                (f.is_finite() && f >= 0.0 && f.fract() == 0.0).then_some(f as i64)
+                (f.is_finite() && f >= 0.0 && f <= i64::MAX as f64 && f.fract() == 0.0).then_some(f as i64)
             } else {
                 None
             }
@@ -284,4 +284,17 @@ pub async fn handle(
     };
 
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_idr_amount_value;
+
+    #[test]
+    fn parse_idr_amount_value_rejects_float_overflow() {
+        assert_eq!(parse_idr_amount_value(&serde_json::json!(25_000.0)), Some(25_000));
+        assert_eq!(parse_idr_amount_value(&serde_json::json!(1e30)), None);
+        assert_eq!(parse_idr_amount_value(&serde_json::json!(-100.0)), None);
+        assert_eq!(parse_idr_amount_value(&serde_json::json!(100.5)), None);
+    }
 }

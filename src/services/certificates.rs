@@ -214,9 +214,20 @@ fn escape_pdf_literal(s: &str) -> String {
     out
 }
 
+fn truncate_with_ellipsis(raw: &str, max_chars: usize) -> String {
+    if raw.len() <= max_chars || max_chars <= 3 {
+        return raw.chars().take(max_chars).collect();
+    }
+    let mut trimmed = raw.to_string();
+    trimmed.truncate(max_chars - 3);
+    trimmed = trimmed.trim_end().to_string();
+    trimmed.push_str("...");
+    trimmed
+}
+
 fn wrap_text(input: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
     let clean = sanitize_pdf_ascii(input);
-    if clean.is_empty() || max_lines == 0 {
+    if clean.is_empty() || max_lines == 0 || max_chars == 0 {
         return Vec::new();
     }
 
@@ -232,33 +243,22 @@ fn wrap_text(input: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
         if current.len() + 1 + word.len() <= max_chars {
             current.push(' ');
             current.push_str(word);
+        } else if lines.len() >= max_lines.saturating_sub(1) {
+            let mut rest = current;
+            for remaining in &words[idx..] {
+                rest.push(' ');
+                rest.push_str(remaining);
+            }
+            lines.push(truncate_with_ellipsis(&rest, max_chars));
+            return lines;
         } else {
             lines.push(current);
             current = (*word).to_string();
-            if lines.len() == max_lines - 1 {
-                let mut rest = current;
-                for remaining in &words[idx + 1..] {
-                    rest.push(' ');
-                    rest.push_str(remaining);
-                }
-                if rest.len() > max_chars && max_chars > 3 {
-                    rest.truncate(max_chars - 3);
-                    rest = rest.trim_end().to_string();
-                    rest.push_str("...");
-                }
-                lines.push(rest);
-                return lines;
-            }
         }
     }
 
     if !current.is_empty() {
-        if current.len() > max_chars && max_chars > 3 {
-            current.truncate(max_chars - 3);
-            current = current.trim_end().to_string();
-            current.push_str("...");
-        }
-        lines.push(current);
+        lines.push(truncate_with_ellipsis(&current, max_chars));
     }
 
     lines
@@ -516,4 +516,23 @@ pub fn render_certificate_pdf(certificate: &Certificate, event: &Event, organize
     );
 
     pdf
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wrap_text;
+
+    #[test]
+    fn wrap_text_max_lines_one_truncates_with_ellipsis() {
+        let lines = wrap_text("Senin 12 Januari 2026 Pukul 19.00 WIB", 20, 1);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].len() <= 20, "line exceeded max_chars: {}", lines[0]);
+        assert!(lines[0].ends_with("..."), "expected ellipsis, got: {}", lines[0]);
+
+        let single_long = wrap_text("Supercalifragilisticexpialidocious", 12, 1);
+        assert_eq!(single_long, vec!["Supercali..."]);
+
+        let multi_long_word = wrap_text("Supercalifragilisticexpialidocious Akhir", 12, 1);
+        assert_eq!(multi_long_word, vec!["Supercali..."]);
+    }
 }

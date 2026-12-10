@@ -31,7 +31,7 @@ pub enum OrderError {
     QuotaExhausted,
 
     #[error(
-        "Event ini khusus civitas akademika UNESA. Gunakan email @mhs.unesa.ac.id / @unesa.ac.id atau lengkapi NIM dan Fakultas di profil."
+        "Event ini khusus civitas akademika UNESA. Gunakan email @mhs.unesa.ac.id / @unesa.ac.id terverifikasi atau lengkapi NIM dan Fakultas di Profil UNESA."
     )]
     #[status(422)]
     UnesaEligibilityRequired,
@@ -111,7 +111,7 @@ fn normalize_attendees(quantity: i64, attendees: Vec<OrderAttendee>) -> Result<V
         {
             return Err(OrderError::validation(
                 "attendees",
-                "Format NIM peserta tidak valid (harus 11–12 digit angka).",
+                "Format NIM peserta tidak valid (harus 11-12 digit angka).",
             ));
         }
 

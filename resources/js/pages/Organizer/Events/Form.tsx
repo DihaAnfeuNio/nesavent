@@ -126,7 +126,7 @@ export default function Form({
                                         required
                                         value={form.data.summary}
                                         onChange={(e) => form.setData('summary', e.target.value)}
-                                        placeholder="Ringkasan 1–2 kalimat yang tampil di kartu katalog"
+                                        placeholder="Ringkasan 1-2 kalimat yang tampil di kartu katalog"
                                         aria-invalid={Boolean(form.errors.summary)}
                                     />
                                     <FieldError message={form.errors.summary} />

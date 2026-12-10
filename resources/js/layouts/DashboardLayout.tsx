@@ -16,7 +16,7 @@ export function DashboardLayout({
     const page = usePage<SharedPageProps>();
     const currentUrl = page.url;
     const organizer = page.props.auth?.organizer;
-    const memberRole = organizer?.member_role ?? 'owner';
+    const memberRole = organizer?.member_role ?? 'scanner_staff';
     const canManageEvents = memberRole === 'owner' || memberRole === 'manager';
     const canManageTeam = memberRole === 'owner';
 

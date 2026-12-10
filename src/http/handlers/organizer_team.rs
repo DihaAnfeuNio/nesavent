@@ -1,6 +1,5 @@
-use laravel::db;
+use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
-use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 
@@ -11,6 +10,7 @@ use crate::policies::{
     resolve_user_organizer_membership,
 };
 use crate::services::audit;
+use crate::services::db_tx::with_write_tx;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -117,44 +117,83 @@ pub async fn store(
         );
     };
 
-    if target_user.id == organizer.user_id
-        || OrganizerMember::query()
-            .filter(OrganizerMember::organizer_id.eq(organizer.id) & OrganizerMember::user_id.eq(target_user.id))
-            .exists()
-            .await?
-    {
+    if target_user.id == organizer.user_id {
         laravel::validation::invalid!(email => "Pengguna ini sudah tergabung dalam tim organizer.");
     }
 
-    let created = match create!(OrganizerMember {
-        organizer_id: organizer.id,
-        user_id: target_user.id,
-        role: form.role,
-        invited_by: Some(user.id),
+    #[derive(Debug)]
+    enum InviteErr {
+        AlreadyMember,
+        Db(laravel::Error),
+    }
+
+    impl From<laravel::Error> for InviteErr {
+        fn from(err: laravel::Error) -> Self {
+            Self::Db(err)
+        }
+    }
+
+    let organizer_id = organizer.id;
+    let target_user_id = target_user.id;
+    let target_email = target_user.email.clone();
+    let actor_id = user.id;
+    let role_str = form.role.as_str();
+    let ip = request.ip().to_string();
+    let now = laravel::now().timestamp();
+
+    let res = with_write_tx::<(), InviteErr, _, _>(|| {
+        let target_email = target_email.clone();
+        let ip = ip.clone();
+        async move {
+            if db::table("organizer_members")
+                .filter(col("organizer_id").eq(organizer_id) & col("user_id").eq(target_user_id))
+                .exists()
+                .await?
+            {
+                return Err(InviteErr::AlreadyMember);
+            }
+
+            let created_id = match db::query!(
+                "INSERT INTO organizer_members (organizer_id, user_id, role, invited_by, created_at, updated_at) \
+                 VALUES ({organizer_id}, {target_user_id}, {role_str}, {actor_id}, {now}, {now}) \
+                 RETURNING id"
+            )
+            .insert_returning_id()
+            .await
+            {
+                Ok(Some(id)) => id,
+                Ok(None) => return Err(laravel::abort(500).into()),
+                Err(err) if db::is_unique_violation(&err) => return Err(InviteErr::AlreadyMember),
+                Err(err) => return Err(InviteErr::Db(err)),
+            };
+
+            audit::record_in_tx(
+                Some(actor_id),
+                "organizer_team.invite",
+                "organizer_member",
+                created_id,
+                serde_json::json!({
+                    "organizer_id": organizer_id,
+                    "member_user_id": target_user_id,
+                    "member_email": target_email,
+                    "role": role_str,
+                }),
+                Some(&ip),
+            )
+            .await?;
+
+            Ok(())
+        }
     })
-    .await
-    {
-        Ok(member) => member,
-        Err(err) if db::is_unique_violation(&err) => {
+    .await;
+
+    match res {
+        Ok(()) => {}
+        Err(InviteErr::AlreadyMember) => {
             laravel::validation::invalid!(email => "Pengguna ini sudah tergabung dalam tim organizer.");
         }
-        Err(err) => return Err(err),
-    };
-
-    audit::record(
-        Some(user.id),
-        "organizer_team.invite",
-        "organizer_member",
-        created.id,
-        serde_json::json!({
-            "organizer_id": organizer.id,
-            "member_user_id": target_user.id,
-            "member_email": target_user.email,
-            "role": form.role.as_str(),
-        }),
-        Some(&request.ip().to_string()),
-    )
-    .await?;
+        Err(InviteErr::Db(err)) => return Err(err),
+    }
 
     inertia::flash("toast", "Anggota tim panitia berhasil ditambahkan.")?;
     Ok(Redirect::to("/organizer/team"))
@@ -169,37 +208,101 @@ pub async fn update_member(
     let organizer = require_owner_for_mutation(&user).await?;
     let (form, request) = input.into_parts();
 
-    let mut member = OrganizerMember::find_or_fail(member_id).await?;
-    laravel::abort_unless(member.organizer_id == organizer.id, 403)?;
-
-    if member.role == OrganizerMemberRole::Owner || member.user_id == organizer.user_id {
-        laravel::validation::invalid!(role => "Peran pemilik utama organizer tidak dapat diubah.");
-    }
-
     if form.role == OrganizerMemberRole::Owner {
         laravel::validation::invalid!(
             role => "Peran hanya dapat diubah menjadi Manajer Event atau Petugas Check-in."
         );
     }
 
-    let previous_role = member.role;
-    update!(member { role: form.role }).await?;
+    #[derive(Debug)]
+    enum UpdateErr {
+        NotFound,
+        Forbidden,
+        OwnerProtected,
+        Db(laravel::Error),
+    }
 
-    if previous_role != form.role {
-        audit::record(
-            Some(user.id),
-            "organizer_team.role_update",
-            "organizer_member",
-            member.id,
-            serde_json::json!({
-                "organizer_id": organizer.id,
-                "member_user_id": member.user_id,
-                "previous_role": previous_role.as_str(),
-                "new_role": form.role.as_str(),
-            }),
-            Some(&request.ip().to_string()),
-        )
-        .await?;
+    impl From<laravel::Error> for UpdateErr {
+        fn from(err: laravel::Error) -> Self {
+            Self::Db(err)
+        }
+    }
+
+    let organizer_id = organizer.id;
+    let organizer_user_id = organizer.user_id;
+    let actor_id = user.id;
+    let new_role_str = form.role.as_str();
+    let ip = request.ip().to_string();
+    let now = laravel::now().timestamp();
+
+    let res = with_write_tx::<(), UpdateErr, _, _>(|| {
+        let ip = ip.clone();
+        async move {
+            #[derive(db::FromRow)]
+            struct MemberRow {
+                organizer_id: i64,
+                user_id: i64,
+                role: String,
+            }
+
+            let row: Option<MemberRow> = db::table("organizer_members")
+                .select(["organizer_id", "user_id", "role"])
+                .filter(col("id").eq(member_id))
+                .lock_for_update()
+                .first()
+                .await?;
+
+            let Some(row) = row else {
+                return Err(UpdateErr::NotFound);
+            };
+            if row.organizer_id != organizer_id {
+                return Err(UpdateErr::Forbidden);
+            }
+            if row.role == OrganizerMemberRole::Owner.as_str() || row.user_id == organizer_user_id {
+                return Err(UpdateErr::OwnerProtected);
+            }
+
+            let updated = db::query!(
+                "UPDATE organizer_members SET role = {new_role_str}, updated_at = {now} \
+                 WHERE id = {member_id} AND organizer_id = {organizer_id}"
+            )
+            .update()
+            .await?;
+
+            if updated != 1 {
+                return Err(UpdateErr::NotFound);
+            }
+
+            if row.role != new_role_str {
+                audit::record_in_tx(
+                    Some(actor_id),
+                    "organizer_team.role_update",
+                    "organizer_member",
+                    member_id,
+                    serde_json::json!({
+                        "organizer_id": organizer_id,
+                        "member_user_id": row.user_id,
+                        "previous_role": row.role,
+                        "new_role": new_role_str,
+                    }),
+                    Some(&ip),
+                )
+                .await?;
+            }
+
+            Ok(())
+        }
+    })
+    .await;
+
+    match res {
+        Ok(()) => {}
+        Err(UpdateErr::NotFound) => return Err(laravel::abort(404)),
+        Err(UpdateErr::Forbidden) => return Err(laravel::abort(403)),
+        Err(UpdateErr::OwnerProtected) => {
+            laravel::validation::invalid!(role => "Peran pemilik utama organizer tidak dapat diubah.");
+        }
+        Err(UpdateErr::Db(err)) => return Err(err),
     }
 
     inertia::flash("toast", "Peran anggota tim berhasil diperbarui.")?;
@@ -214,32 +317,89 @@ pub async fn destroy(
 ) -> laravel::Result<Redirect> {
     let organizer = require_owner_for_mutation(&user).await?;
 
-    let member = OrganizerMember::find_or_fail(member_id).await?;
-    laravel::abort_unless(member.organizer_id == organizer.id, 403)?;
-
-    if member.role == OrganizerMemberRole::Owner || member.user_id == organizer.user_id {
-        laravel::validation::invalid!(member => "Pemilik utama organizer tidak dapat dihapus dari tim.");
+    #[derive(Debug)]
+    enum DestroyErr {
+        NotFound,
+        Forbidden,
+        OwnerProtected,
+        Db(laravel::Error),
     }
 
-    let removed_id = member.id;
-    let removed_user_id = member.user_id;
-    let removed_role = member.role;
+    impl From<laravel::Error> for DestroyErr {
+        fn from(err: laravel::Error) -> Self {
+            Self::Db(err)
+        }
+    }
 
-    member.delete().await?;
+    let organizer_id = organizer.id;
+    let organizer_user_id = organizer.user_id;
+    let actor_id = user.id;
+    let ip = request.ip().to_string();
 
-    audit::record(
-        Some(user.id),
-        "organizer_team.remove",
-        "organizer_member",
-        removed_id,
-        serde_json::json!({
-            "organizer_id": organizer.id,
-            "member_user_id": removed_user_id,
-            "role": removed_role.as_str(),
-        }),
-        Some(&request.ip().to_string()),
-    )
-    .await?;
+    let res = with_write_tx::<(), DestroyErr, _, _>(|| {
+        let ip = ip.clone();
+        async move {
+            #[derive(db::FromRow)]
+            struct MemberRow {
+                organizer_id: i64,
+                user_id: i64,
+                role: String,
+            }
+
+            let row: Option<MemberRow> = db::table("organizer_members")
+                .select(["organizer_id", "user_id", "role"])
+                .filter(col("id").eq(member_id))
+                .lock_for_update()
+                .first()
+                .await?;
+
+            let Some(row) = row else {
+                return Err(DestroyErr::NotFound);
+            };
+            if row.organizer_id != organizer_id {
+                return Err(DestroyErr::Forbidden);
+            }
+            if row.role == OrganizerMemberRole::Owner.as_str() || row.user_id == organizer_user_id {
+                return Err(DestroyErr::OwnerProtected);
+            }
+
+            let deleted =
+                db::query!("DELETE FROM organizer_members WHERE id = {member_id} AND organizer_id = {organizer_id}")
+                    .delete()
+                    .await?;
+
+            if deleted != 1 {
+                return Err(DestroyErr::NotFound);
+            }
+
+            audit::record_in_tx(
+                Some(actor_id),
+                "organizer_team.remove",
+                "organizer_member",
+                member_id,
+                serde_json::json!({
+                    "organizer_id": organizer_id,
+                    "member_user_id": row.user_id,
+                    "role": row.role,
+                }),
+                Some(&ip),
+            )
+            .await?;
+
+            Ok(())
+        }
+    })
+    .await;
+
+    match res {
+        Ok(()) => {}
+        Err(DestroyErr::NotFound) => return Err(laravel::abort(404)),
+        Err(DestroyErr::Forbidden) => return Err(laravel::abort(403)),
+        Err(DestroyErr::OwnerProtected) => {
+            laravel::validation::invalid!(member => "Pemilik utama organizer tidak dapat dihapus dari tim.");
+        }
+        Err(DestroyErr::Db(err)) => return Err(err),
+    }
 
     inertia::flash("toast", "Anggota tim panitia berhasil dihapus.")?;
     Ok(Redirect::to("/organizer/team"))

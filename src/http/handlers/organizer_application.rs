@@ -1,4 +1,4 @@
-use laravel::db;
+use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -8,6 +8,7 @@ use crate::domain::unesa::{
     CampusLocation, Faculty, OrgType, OrganizerMemberRole, OrganizerStatus, unesa_reference_options,
 };
 use crate::models::{Organizer, OrganizerMember, User};
+use crate::services::db_tx::with_write_tx;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -87,68 +88,117 @@ pub async fn store(
     Authenticated(user): Authenticated<User>,
     Valid(form): Valid<OrganizerApplicationInput>,
 ) -> laravel::Result<Redirect> {
-    if Organizer::query()
-        .filter(Organizer::user_id.eq(user.id))
-        .exists()
-        .await?
-    {
-        laravel::validation::invalid!(name => "Akun ini sudah memiliki pengajuan atau organisasi terdaftar.");
-    }
-
     let slug = generate_unique_slug(&form.name, None).await?;
 
-    let organizer = match create!(Organizer {
-        user_id: user.id,
-        name: &form.name,
-        slug: &slug,
-        org_type: form.org_type,
-        faculty: form.faculty,
-        campus_location: form.campus_location,
-        description: &form.description,
-        contact_info: &form.contact_info,
-        status: OrganizerStatus::Pending,
-    })
-    .await
-    {
-        Ok(org) => org,
-        Err(err) => {
-            if db::is_unique_violation(&err) {
-                if Organizer::query()
-                    .filter(Organizer::user_id.eq(user.id))
-                    .exists()
-                    .await?
-                {
-                    laravel::validation::invalid!(name => "Akun ini sudah memiliki pengajuan atau organisasi terdaftar.");
-                }
+    #[derive(Debug)]
+    enum StoreOrgErr {
+        AlreadyExists,
+        Db(laravel::Error),
+    }
 
-                let fallback_slug = format!("{slug}-{}", laravel::str::random(6).to_ascii_lowercase());
+    impl From<laravel::Error> for StoreOrgErr {
+        fn from(err: laravel::Error) -> Self {
+            Self::Db(err)
+        }
+    }
+
+    let user_id = user.id;
+    let org_name = form.name;
+    let org_type = form.org_type;
+    let faculty = form.faculty;
+    let campus_location = form.campus_location;
+    let description = form.description;
+    let contact_info = form.contact_info;
+
+    let res = with_write_tx::<(), StoreOrgErr, _, _>(|| {
+        let org_name = org_name.clone();
+        let slug = slug.clone();
+        let description = description.clone();
+        let contact_info = contact_info.clone();
+        async move {
+            if db::table("organizers")
+                .filter(col("user_id").eq(user_id))
+                .exists()
+                .await?
+            {
+                return Err(StoreOrgErr::AlreadyExists);
+            }
+
+            // Nested db::transaction uses a savepoint so a slug collision does not abort PostgreSQL's outer tx.
+            let attempt = db::transaction(async |_| {
                 create!(Organizer {
-                    user_id: user.id,
-                    name: form.name,
-                    slug: fallback_slug,
-                    org_type: form.org_type,
-                    faculty: form.faculty,
-                    campus_location: form.campus_location,
-                    description: form.description,
-                    contact_info: form.contact_info,
+                    user_id,
+                    name: &org_name,
+                    slug: &slug,
+                    org_type,
+                    faculty,
+                    campus_location,
+                    description: &description,
+                    contact_info: &contact_info,
                     status: OrganizerStatus::Pending,
                 })
-                .await?
-            } else {
-                return Err(err);
-            }
-        }
-    };
+                .await
+            })
+            .await;
 
-    OrganizerMember::first_or_create(
-        OrganizerMember::organizer_id.eq(organizer.id) & OrganizerMember::user_id.eq(user.id),
-        create!(OrganizerMember {
-            role: OrganizerMemberRole::Owner,
-            invited_by: None::<i64>,
-            ..
-        }),
-    )
-    .await?;
+            let organizer = match attempt {
+                Ok(org) => org,
+                Err(err) if db::is_unique_violation(&err) => {
+                    if db::table("organizers")
+                        .filter(col("user_id").eq(user_id))
+                        .exists()
+                        .await?
+                    {
+                        return Err(StoreOrgErr::AlreadyExists);
+                    }
+
+                    let fallback_slug = format!("{slug}-{}", laravel::str::random(6).to_ascii_lowercase());
+                    match db::transaction(async |_| {
+                        create!(Organizer {
+                            user_id,
+                            name: org_name,
+                            slug: fallback_slug,
+                            org_type,
+                            faculty,
+                            campus_location,
+                            description,
+                            contact_info,
+                            status: OrganizerStatus::Pending,
+                        })
+                        .await
+                    })
+                    .await
+                    {
+                        Ok(org) => org,
+                        Err(retry_err) if db::is_unique_violation(&retry_err) => {
+                            return Err(StoreOrgErr::AlreadyExists);
+                        }
+                        Err(retry_err) => return Err(StoreOrgErr::Db(retry_err)),
+                    }
+                }
+                Err(err) => return Err(StoreOrgErr::Db(err)),
+            };
+
+            create!(OrganizerMember {
+                organizer_id: organizer.id,
+                user_id,
+                role: OrganizerMemberRole::Owner,
+                invited_by: None::<i64>,
+            })
+            .await?;
+
+            Ok(())
+        }
+    })
+    .await;
+
+    match res {
+        Ok(()) => {}
+        Err(StoreOrgErr::AlreadyExists) => {
+            laravel::validation::invalid!(name => "Akun ini sudah memiliki pengajuan atau organisasi terdaftar.");
+        }
+        Err(StoreOrgErr::Db(err)) => return Err(err),
+    }
 
     inertia::flash(
         "toast",

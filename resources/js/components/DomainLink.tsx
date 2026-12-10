@@ -72,8 +72,14 @@ type DomainLinkProps = {
 
 export function DomainLink({ href, hostContext, children, ...props }: DomainLinkProps) {
     const page = usePage<SharedPageProps>();
-    const effectiveContext = hostContext ?? inferHostContext(page.url);
-    const { url, external } = resolveCrossHostHref(href, page.props.domains, effectiveContext);
+    const domains = page.props.domains;
+    const effectiveContext: HostSide =
+        domains?.is_dashboard_host !== undefined
+            ? domains.is_dashboard_host
+                ? 'dashboard'
+                : 'public'
+            : (hostContext ?? inferHostContext(page.url));
+    const { url, external } = resolveCrossHostHref(href, domains, effectiveContext);
 
     if (external) {
         return (

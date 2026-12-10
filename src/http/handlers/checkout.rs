@@ -44,7 +44,8 @@ fn handle_order_error(err: OrderError) -> laravel::Result<()> {
             laravel::validation::invalid!(quantity => "Kuota tiket untuk tier ini tidak mencukupi atau sudah habis.")
         }
         OrderError::UnesaEligibilityRequired => {
-            laravel::validation::invalid!(order => "Event ini khusus civitas UNESA. Gunakan email @mhs.unesa.ac.id / @unesa.ac.id atau lengkapi NIM dan Fakultas di profil.")
+            let msg = OrderError::UnesaEligibilityRequired.to_string();
+            laravel::validation::invalid!(order => msg)
         }
         OrderError::Forbidden(msg) => laravel::abort!(403, "{msg}"),
         OrderError::NotFound(msg) => laravel::abort!(404, "{msg}"),

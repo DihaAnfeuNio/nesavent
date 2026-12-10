@@ -186,6 +186,7 @@ export default function Show({
     };
 
     const openEditPromo = (promo: PromoCodeModel) => {
+        editPromoForm.clearErrors();
         setEditingPromo(promo);
         editPromoForm.setData({
             max_uses: promo.max_uses,
@@ -422,7 +423,12 @@ export default function Show({
                                     />
                                     <span>Aktifkan penerbitan e-sertifikat otomatis untuk peserta yang hadir</span>
                                 </label>
-                                <Field invalid={Boolean(pageErrors.certificate_title_override)}>
+                                <Field
+                                    invalid={Boolean(
+                                        certForm.errors.certificate_title_override ??
+                                        pageErrors.certificate_title_override,
+                                    )}
+                                >
                                     <FieldLabel htmlFor="show-cert-title">
                                         Judul Khusus E-Sertifikat (Opsional)
                                     </FieldLabel>
@@ -436,7 +442,12 @@ export default function Show({
                                     <FieldDescription>
                                         Kosongkan untuk menggunakan judul event ({event.title}).
                                     </FieldDescription>
-                                    <FieldError message={pageErrors.certificate_title_override} />
+                                    <FieldError
+                                        message={
+                                            certForm.errors.certificate_title_override ??
+                                            pageErrors.certificate_title_override
+                                        }
+                                    />
                                 </Field>
                                 <div>
                                     <Button type="submit" variant="outline" size="sm" disabled={certForm.processing}>
