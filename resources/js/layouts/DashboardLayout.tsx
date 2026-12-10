@@ -60,7 +60,7 @@ export function DashboardLayout({
               ];
 
     return (
-        <AppLayout title={title}>
+        <AppLayout title={title} hostContext="dashboard">
             <div className="flex flex-col gap-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                     <div>

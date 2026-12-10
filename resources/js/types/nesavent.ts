@@ -92,6 +92,12 @@ export interface OrganizerMemberItem {
     } | null;
 }
 
+export interface SharedDomainsProp {
+    public_origin: string;
+    dashboard_origin: string;
+    is_subdomain_split: boolean;
+}
+
 export interface SharedPageProps {
     [key: string]: unknown;
     name: string;
@@ -99,6 +105,7 @@ export interface SharedPageProps {
         user: AuthUser | null;
         organizer: AuthOrganizer | null;
     };
+    domains?: SharedDomainsProp;
     status: string | null;
     toast?: string | null;
     errors: Record<string, string>;

@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import { AlertTriangle, CalendarPlus, CheckCircle2, Eye, QrCode, Settings2, Ticket } from 'lucide-react';
+import { DomainLink } from '@/components/DomainLink';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -185,8 +186,9 @@ export default function Dashboard({
                                                                 </Link>
                                                             )}
                                                         {ev.status === 'published' && (
-                                                            <Link
+                                                            <DomainLink
                                                                 href={`/events/${ev.slug}`}
+                                                                hostContext="dashboard"
                                                                 className={buttonVariants({
                                                                     variant: 'ghost',
                                                                     size: 'sm',
@@ -194,7 +196,7 @@ export default function Dashboard({
                                                             >
                                                                 <Eye className="size-3.5" />
                                                                 Publik
-                                                            </Link>
+                                                            </DomainLink>
                                                         )}
                                                     </div>
                                                 </TableCell>

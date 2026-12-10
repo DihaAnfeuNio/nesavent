@@ -2,7 +2,8 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::head::{Head, OgType, Robots, TwitterCard};
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware};
+use crate::config::app_domains::AppDomainsConfig;
+use crate::http::middleware::{HandleInertiaRequests, domain_routing, example_middleware};
 use crate::models::User;
 use crate::routes;
 
@@ -22,9 +23,17 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            let domains = AppDomainsConfig::resolve(config);
+            if domains.is_subdomain_split {
+                let trusted = domains.trusted_hosts(&config.app.url);
+                if !trusted.is_empty() {
+                    middleware.trust_hosts(trusted);
+                }
+            }
             middleware.web(|web| {
-                web.append(inertia::middleware(HandleInertiaRequests))
+                web.append(domain_routing)
+                    .append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);
             });
         })

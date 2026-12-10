@@ -1,3 +1,5 @@
+#[path = "domain_routing.rs"]
+mod domain_routing_impl;
 mod handle_inertia_requests;
 
 use laravel::http::{Next, middleware};
@@ -12,7 +14,8 @@ use crate::policies::{
     resolve_user_role_for_organizer,
 };
 
-pub use handle_inertia_requests::{AuthOrganizerProp, AuthUserProp, HandleInertiaRequests};
+pub use domain_routing_impl::domain_routing;
+pub use handle_inertia_requests::{AuthOrganizerProp, AuthUserProp, HandleInertiaRequests, SharedDomainsProp};
 
 #[middleware]
 pub async fn example_middleware(request: Request, next: Next) -> Response {

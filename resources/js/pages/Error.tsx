@@ -1,5 +1,5 @@
-import { Link } from '@inertiajs/react';
 import { ArrowLeft, ShieldAlert } from 'lucide-react';
+import { DomainLink } from '@/components/DomainLink';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { AppLayout } from '@/layouts/AppLayout';
@@ -59,10 +59,10 @@ export default function Error({ error }: Props) {
                             </p>
                         )}
                         <div>
-                            <Link href="/" className={buttonVariants({ variant: 'gold' })}>
+                            <DomainLink href="/" className={buttonVariants({ variant: 'gold' })}>
                                 <ArrowLeft className="size-4" />
                                 Kembali ke Katalog Event
-                            </Link>
+                            </DomainLink>
                         </div>
                     </CardContent>
                 </Card>

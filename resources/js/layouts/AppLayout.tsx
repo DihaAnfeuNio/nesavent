@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { CheckCircle2, Menu, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { DomainLink, type HostSide, inferHostContext } from '@/components/DomainLink';
 import { cn } from '@/lib/utils';
 import type { SharedPageProps } from '@/types/nesavent';
 
@@ -14,14 +15,17 @@ function getUserInitials(name: string): string {
 export function AppLayout({
     title,
     hideStatusToast = false,
+    hostContext,
     children,
 }: {
     title: string;
     hideStatusToast?: boolean;
+    hostContext?: HostSide;
     children: React.ReactNode;
 }) {
     const page = usePage<SharedPageProps>();
     const { auth, status } = page.props;
+    const effectiveHostContext = hostContext ?? inferHostContext(page.url);
     const flashToast =
         (page as unknown as { flash?: { toast?: string } }).flash?.toast ??
         page.props.toast ??
@@ -126,8 +130,9 @@ export function AppLayout({
             <header className="sticky top-0 z-30 border-t-[3px] border-t-unesa-navy border-b border-border bg-card/95 backdrop-blur-xs">
                 <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
                     <div className="flex items-center gap-8">
-                        <Link
+                        <DomainLink
                             href="/"
+                            hostContext={effectiveHostContext}
                             className="flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                         >
                             <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-unesa-navy text-base font-black text-white">
@@ -142,13 +147,14 @@ export function AppLayout({
                                     Agenda UNESA
                                 </span>
                             </div>
-                        </Link>
+                        </DomainLink>
 
                         <nav aria-label="Navigasi utama" className="hidden h-16 items-center gap-1 md:flex">
                             {navItems.map((item) => (
-                                <Link
+                                <DomainLink
                                     key={item.href}
                                     href={item.href}
+                                    hostContext={effectiveHostContext}
                                     aria-current={item.active ? 'page' : undefined}
                                     className={cn(
                                         item.active
@@ -157,7 +163,7 @@ export function AppLayout({
                                     )}
                                 >
                                     {item.label}
-                                </Link>
+                                </DomainLink>
                             ))}
                         </nav>
                     </div>
@@ -226,8 +232,9 @@ export function AppLayout({
                             <ul className="flex flex-col gap-1">
                                 {navItems.map((item) => (
                                     <li key={item.href}>
-                                        <Link
+                                        <DomainLink
                                             href={item.href}
+                                            hostContext={effectiveHostContext}
                                             aria-current={item.active ? 'page' : undefined}
                                             onClick={() => setMobileOpen(false)}
                                             className={cn(
@@ -238,7 +245,7 @@ export function AppLayout({
                                             )}
                                         >
                                             {item.label}
-                                        </Link>
+                                        </DomainLink>
                                     </li>
                                 ))}
                             </ul>
@@ -337,12 +344,13 @@ export function AppLayout({
                             <ul className="mt-3 flex flex-col gap-1.5 text-sm">
                                 {campusFooterLinks.map((item) => (
                                     <li key={item.href}>
-                                        <Link
+                                        <DomainLink
                                             href={item.href}
+                                            hostContext={effectiveHostContext}
                                             className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
                                         >
                                             {item.label}
-                                        </Link>
+                                        </DomainLink>
                                     </li>
                                 ))}
                             </ul>
@@ -352,30 +360,33 @@ export function AppLayout({
                             <h2 className="text-xs font-bold tracking-wider text-amber-300 uppercase">Akses Cepat</h2>
                             <ul className="mt-3 flex flex-col gap-1.5 text-sm">
                                 <li>
-                                    <Link
+                                    <DomainLink
                                         href="/"
+                                        hostContext={effectiveHostContext}
                                         className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
                                     >
                                         Semua Event
-                                    </Link>
+                                    </DomainLink>
                                 </li>
                                 <li>
-                                    <Link
+                                    <DomainLink
                                         href="/events?price_type=free"
+                                        hostContext={effectiveHostContext}
                                         className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
                                     >
                                         Tiket Gratis
-                                    </Link>
+                                    </DomainLink>
                                 </li>
                                 {user ? (
                                     <>
                                         <li>
-                                            <Link
+                                            <DomainLink
                                                 href="/tickets"
+                                                hostContext={effectiveHostContext}
                                                 className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
                                             >
                                                 Tiket Saya
-                                            </Link>
+                                            </DomainLink>
                                         </li>
                                         <li>
                                             <Link
@@ -387,30 +398,33 @@ export function AppLayout({
                                         </li>
                                         {isPortalOrganizer ? (
                                             <li>
-                                                <Link
+                                                <DomainLink
                                                     href="/organizer"
+                                                    hostContext={effectiveHostContext}
                                                     className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
                                                 >
                                                     Portal Organizer
-                                                </Link>
+                                                </DomainLink>
                                             </li>
                                         ) : user.role === 'admin' ? (
                                             <li>
-                                                <Link
+                                                <DomainLink
                                                     href="/admin"
+                                                    hostContext={effectiveHostContext}
                                                     className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
                                                 >
                                                     Panel Admin
-                                                </Link>
+                                                </DomainLink>
                                             </li>
                                         ) : (
                                             <li>
-                                                <Link
+                                                <DomainLink
                                                     href="/organizer/apply"
+                                                    hostContext={effectiveHostContext}
                                                     className="inline-block py-1 text-slate-200 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-unesa-gold"
                                                 >
                                                     Ajukan Organizer
-                                                </Link>
+                                                </DomainLink>
                                             </li>
                                         )}
                                     </>

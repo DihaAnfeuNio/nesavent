@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
+use crate::config::app_domains::{AppDomainsConfig, ResolvedDomains};
 use crate::domain::unesa::{CampusLocation, Faculty, OrganizerMemberRole, OrganizerStatus, UserRole};
 use crate::models::User;
 use crate::policies::{OrganizerMembership, resolve_user_organizer_membership};
@@ -67,6 +68,23 @@ struct SharedAuthProp {
     organizer: Option<AuthOrganizerProp>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct SharedDomainsProp {
+    pub public_origin: String,
+    pub dashboard_origin: String,
+    pub is_subdomain_split: bool,
+}
+
+impl From<&ResolvedDomains> for SharedDomainsProp {
+    fn from(domains: &ResolvedDomains) -> Self {
+        Self {
+            public_origin: domains.public_origin.clone(),
+            dashboard_origin: domains.dashboard_origin.clone(),
+            is_subdomain_split: domains.is_subdomain_split,
+        }
+    }
+}
+
 pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
@@ -81,10 +99,12 @@ impl inertia::Middleware for HandleInertiaRequests {
             user: user.as_ref().map(AuthUserProp::from),
             organizer: membership.as_ref().map(AuthOrganizerProp::from),
         };
+        let domains = SharedDomainsProp::from(&AppDomainsConfig::resolve(&laravel::config()));
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
             auth,
+            domains,
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
         })
     }
