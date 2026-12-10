@@ -4,7 +4,7 @@ import { type FormEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
-import { EventCard, FeaturedEventCard } from '@/components/unesa/EventCard';
+import { EventCard } from '@/components/unesa/EventCard';
 import { AppLayout } from '@/layouts/AppLayout';
 import { CAMPUS_SHORT_LABELS } from '@/lib/format';
 import type { CampusLocation, PublicEventCard, SelectOption, UnesaReferenceOptions } from '@/types/nesavent';
@@ -19,6 +19,12 @@ interface FiltersProp {
 }
 
 type FilterKey = 'q' | 'campus' | 'faculty' | 'category' | 'audience' | 'price_type';
+
+const PRICE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+    { value: '', label: 'Semua' },
+    { value: 'free', label: 'Gratis' },
+    { value: 'paid', label: 'Berbayar' },
+];
 
 function findOptionLabel(list: SelectOption[], value: string): string {
     return list.find((item) => item.value === value)?.label ?? value;
@@ -40,9 +46,7 @@ export default function Index({
     const [audience, setAudience] = useState(filters.audience ?? '');
     const [priceType, setPriceType] = useState(filters.price_type ?? '');
     const [isFiltering, setIsFiltering] = useState(false);
-    const [showMoreFilters, setShowMoreFilters] = useState(
-        Boolean(filters.faculty || filters.category || filters.audience || filters.price_type),
-    );
+    const [showMobileFilters, setShowMobileFilters] = useState(false);
 
     const applyFilters = (next: Partial<Record<FilterKey, string>>) => {
         const merged: Record<FilterKey, string> = {
@@ -85,6 +89,11 @@ export default function Index({
         applyFilters({ campus: nextCampus });
     };
 
+    const handlePriceSelect = (nextPrice: string) => {
+        setPriceType(nextPrice);
+        applyFilters({ price_type: nextPrice });
+    };
+
     const resetFilters = () => {
         setQ('');
         setCampus('');
@@ -103,7 +112,7 @@ export default function Index({
         );
     };
 
-    const secondaryFilterCount = [faculty, category, audience, priceType].filter(Boolean).length;
+    const sidebarFilterCount = [campus, faculty, category, audience, priceType].filter(Boolean).length;
     const hasActiveFilters = Boolean(q || campus || faculty || category || audience || priceType);
 
     const activeChips: Array<{ key: string; label: string; onClear: () => void }> = [];
@@ -114,6 +123,16 @@ export default function Index({
             onClear: () => {
                 setQ('');
                 applyFilters({ q: '' });
+            },
+        });
+    }
+    if (campus) {
+        activeChips.push({
+            key: 'campus',
+            label: CAMPUS_SHORT_LABELS[campus as CampusLocation] ?? findOptionLabel(options.campuses, campus),
+            onClear: () => {
+                setCampus('');
+                applyFilters({ campus: '' });
             },
         });
     }
@@ -150,17 +169,13 @@ export default function Index({
     if (priceType) {
         activeChips.push({
             key: 'price_type',
-            label: priceType === 'free' ? 'Khusus Tiket Gratis' : 'Tiket Berbayar',
+            label: priceType === 'free' ? 'Gratis' : 'Berbayar',
             onClear: () => {
                 setPriceType('');
                 applyFilters({ price_type: '' });
             },
         });
     }
-
-    const showSpotlight = !hasActiveFilters && events.length >= 2;
-    const leadEvent = showSpotlight ? events[0] : null;
-    const gridEvents = showSpotlight ? events.slice(1) : events;
 
     return (
         <AppLayout title="Katalog Event Kampus UNESA">
@@ -170,111 +185,143 @@ export default function Index({
                         Katalog Event
                     </h1>
 
-                    <form onSubmit={handleSearch} className="flex w-full items-center gap-2 lg:max-w-md">
-                        <div className="relative flex-1">
-                            <Search
-                                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                                aria-hidden="true"
-                            />
-                            <Input
-                                value={q}
-                                onChange={(e) => setQ(e.target.value)}
-                                placeholder="Cari judul, tempat, atau organizer..."
-                                aria-label="Cari event UNESA"
-                                className="h-11 bg-card pr-10 pl-9"
-                            />
-                            {q && (
-                                <button
-                                    type="button"
-                                    aria-label="Hapus kata kunci"
-                                    onClick={handleClearSearch}
-                                    className="absolute top-1/2 right-1 inline-flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-                                >
-                                    <X className="size-4" aria-hidden="true" />
-                                </button>
-                            )}
-                        </div>
-                        <Button type="submit" variant="default" className="h-11 px-5">
-                            Cari
+                    <div className="flex w-full items-center gap-2 lg:max-w-md">
+                        <form onSubmit={handleSearch} className="flex min-w-0 flex-1 items-center gap-2">
+                            <div className="relative min-w-0 flex-1">
+                                <Search
+                                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                                    aria-hidden="true"
+                                />
+                                <Input
+                                    value={q}
+                                    onChange={(e) => setQ(e.target.value)}
+                                    placeholder="Cari judul, tempat, atau organizer..."
+                                    aria-label="Cari event UNESA"
+                                    className="h-11 bg-card pr-10 pl-9"
+                                />
+                                {q && (
+                                    <button
+                                        type="button"
+                                        aria-label="Hapus kata kunci"
+                                        onClick={handleClearSearch}
+                                        className="absolute top-1/2 right-1 inline-flex size-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                                    >
+                                        <X className="size-4" aria-hidden="true" />
+                                    </button>
+                                )}
+                            </div>
+                            <Button type="submit" variant="default" className="h-11 shrink-0 px-5">
+                                Cari
+                            </Button>
+                        </form>
+
+                        <Button
+                            type="button"
+                            variant={sidebarFilterCount > 0 ? 'secondary' : 'outline'}
+                            aria-expanded={showMobileFilters}
+                            aria-controls="catalog-sidebar-filters"
+                            onClick={() => setShowMobileFilters((prev) => !prev)}
+                            className="h-11 shrink-0 gap-2 px-3.5 lg:hidden"
+                        >
+                            <SlidersHorizontal className="size-4" aria-hidden="true" />
+                            <span>{sidebarFilterCount > 0 ? `Filter (${sidebarFilterCount})` : 'Filter'}</span>
                         </Button>
-                    </form>
+                    </div>
                 </section>
 
-                <section aria-label="Filter katalog event" className="flex flex-col gap-3">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="min-w-0 flex-1 overflow-x-auto pb-1">
-                            <div
-                                role="group"
-                                aria-label="Filter berdasarkan kampus UNESA"
-                                className="flex snap-x snap-proximity items-center gap-2"
-                            >
-                                <button
-                                    type="button"
-                                    aria-pressed={campus === ''}
-                                    onClick={() => handleCampusSelect('')}
-                                    className={`inline-flex min-h-11 shrink-0 snap-start cursor-pointer items-center rounded-lg px-3.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-10 ${
-                                        campus === ''
-                                            ? 'bg-unesa-navy text-white shadow-2xs'
-                                            : 'border border-border bg-card text-foreground hover:border-primary/40 hover:bg-secondary/60'
-                                    }`}
-                                >
-                                    Semua Kampus
-                                </button>
-                                {options.campuses.map((c) => {
-                                    const active = campus === c.value;
-                                    const label = CAMPUS_SHORT_LABELS[c.value as CampusLocation] ?? c.label;
-                                    return (
-                                        <button
-                                            key={c.value}
-                                            type="button"
-                                            aria-pressed={active}
-                                            onClick={() => handleCampusSelect(c.value)}
-                                            className={`inline-flex min-h-11 shrink-0 snap-start cursor-pointer items-center rounded-lg px-3.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-h-10 ${
-                                                active
-                                                    ? 'bg-unesa-navy text-white shadow-2xs'
-                                                    : 'border border-border bg-card text-foreground hover:border-primary/40 hover:bg-secondary/60'
-                                            }`}
-                                        >
-                                            {label}
-                                        </button>
-                                    );
-                                })}
+                <div className="grid grid-cols-1 gap-8 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
+                    <aside
+                        id="catalog-sidebar-filters"
+                        aria-label="Filter katalog event"
+                        className={`${showMobileFilters ? 'block' : 'hidden'} lg:sticky lg:top-20 lg:block`}
+                    >
+                        <div className="flex flex-col gap-5 rounded-xl border border-border bg-card p-5">
+                            <div className="flex items-center justify-between border-b border-border/70 pb-3">
+                                <h2 className="text-sm font-bold text-foreground">Filter</h2>
+                                {hasActiveFilters && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        disabled={isFiltering}
+                                        onClick={resetFilters}
+                                        className="min-h-9 px-2.5 text-xs"
+                                    >
+                                        <RotateCcw className="size-3.5" aria-hidden="true" />
+                                        Reset
+                                    </Button>
+                                )}
                             </div>
-                        </div>
 
-                        <div className="flex shrink-0 items-center gap-2">
-                            <Button
-                                type="button"
-                                variant={secondaryFilterCount > 0 ? 'secondary' : 'outline'}
-                                aria-expanded={showMoreFilters}
-                                aria-controls="catalog-advanced-filters"
-                                onClick={() => setShowMoreFilters((prev) => !prev)}
-                                className="h-11 gap-2 px-3.5 sm:h-10"
-                            >
-                                <SlidersHorizontal className="size-4" aria-hidden="true" />
-                                <span>{secondaryFilterCount > 0 ? `Filter (${secondaryFilterCount})` : 'Filter'}</span>
-                            </Button>
-
-                            {hasActiveFilters && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    disabled={isFiltering}
-                                    onClick={resetFilters}
-                                    className="h-11 px-3 sm:h-10"
+                            <div className="flex flex-col gap-2">
+                                <span className="text-xs font-semibold text-muted-foreground">Kampus</span>
+                                <div
+                                    role="group"
+                                    aria-label="Filter berdasarkan kampus UNESA"
+                                    className="flex flex-col gap-1"
                                 >
-                                    <RotateCcw aria-hidden="true" />
-                                    Atur Ulang
-                                </Button>
-                            )}
-                        </div>
-                    </div>
+                                    <button
+                                        type="button"
+                                        aria-pressed={campus === ''}
+                                        onClick={() => handleCampusSelect('')}
+                                        className={`flex min-h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:min-h-9 ${
+                                            campus === ''
+                                                ? 'bg-unesa-navy font-semibold text-white'
+                                                : 'text-foreground hover:bg-secondary/70'
+                                        }`}
+                                    >
+                                        Semua Kampus
+                                    </button>
+                                    {options.campuses.map((c) => {
+                                        const active = campus === c.value;
+                                        const label = CAMPUS_SHORT_LABELS[c.value as CampusLocation] ?? c.label;
+                                        return (
+                                            <button
+                                                key={c.value}
+                                                type="button"
+                                                aria-pressed={active}
+                                                onClick={() => handleCampusSelect(c.value)}
+                                                className={`flex min-h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:min-h-9 ${
+                                                    active
+                                                        ? 'bg-unesa-navy font-semibold text-white'
+                                                        : 'text-foreground hover:bg-secondary/70'
+                                                }`}
+                                            >
+                                                {label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
 
-                    {showMoreFilters && (
-                        <div
-                            id="catalog-advanced-filters"
-                            className="grid grid-cols-1 gap-3.5 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4"
-                        >
+                            <div className="flex flex-col gap-2">
+                                <span className="text-xs font-semibold text-muted-foreground">Harga</span>
+                                <div
+                                    role="group"
+                                    aria-label="Filter berdasarkan harga tiket"
+                                    className="grid grid-cols-3 gap-1.5"
+                                >
+                                    {PRICE_OPTIONS.map((opt) => {
+                                        const active = priceType === opt.value;
+                                        return (
+                                            <button
+                                                key={opt.label}
+                                                type="button"
+                                                aria-pressed={active}
+                                                onClick={() => handlePriceSelect(opt.value)}
+                                                className={`flex min-h-10 cursor-pointer items-center justify-center rounded-lg px-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:min-h-9 ${
+                                                    active
+                                                        ? 'bg-unesa-navy text-white'
+                                                        : 'border border-border bg-background text-foreground hover:bg-secondary/70'
+                                                }`}
+                                            >
+                                                {opt.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
                             <div>
                                 <label
                                     htmlFor="filter-category"
@@ -346,103 +393,68 @@ export default function Index({
                                     ))}
                                 </Select>
                             </div>
-
-                            <div>
-                                <label
-                                    htmlFor="filter-price"
-                                    className="mb-1.5 block text-xs font-semibold text-muted-foreground"
-                                >
-                                    Harga Tiket
-                                </label>
-                                <Select
-                                    id="filter-price"
-                                    value={priceType}
-                                    onChange={(e) => {
-                                        setPriceType(e.target.value);
-                                        applyFilters({ price_type: e.target.value });
-                                    }}
-                                >
-                                    <option value="">Gratis &amp; Berbayar</option>
-                                    <option value="free">Khusus Tiket Gratis</option>
-                                    <option value="paid">Tiket Berbayar</option>
-                                </Select>
-                            </div>
                         </div>
-                    )}
+                    </aside>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                        <span aria-live="polite" className="tabular-nums">
-                            {isFiltering ? (
-                                'Memuat event yang sesuai...'
-                            ) : (
-                                <>
-                                    Menampilkan{' '}
-                                    <strong className="font-semibold text-foreground">{events.length}</strong> event
-                                    tersedia
-                                </>
-                            )}
-                        </span>
+                    <div className="flex min-w-0 flex-col gap-5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                            <span aria-live="polite" className="tabular-nums">
+                                {isFiltering ? (
+                                    'Memuat...'
+                                ) : (
+                                    <>
+                                        <strong className="font-semibold text-foreground">{events.length}</strong> event
+                                    </>
+                                )}
+                            </span>
 
-                        {activeChips.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                {activeChips.map((chip) => (
-                                    <button
-                                        key={chip.key}
-                                        type="button"
-                                        onClick={chip.onClear}
-                                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-                                    >
-                                        <span>{chip.label}</span>
-                                        <X className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                </section>
-
-                {events.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card px-6 py-14 text-center">
-                        <CalendarSearch className="size-10 text-muted-foreground" aria-hidden="true" />
-                        <div className="max-w-md">
-                            <h2 className="text-lg font-bold text-foreground">
-                                {hasActiveFilters ? 'Tidak Ada Event yang Cocok' : 'Belum Ada Event yang Tayang'}
-                            </h2>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                                {hasActiveFilters
-                                    ? 'Coba ubah kata kunci pencarian, pilih kampus lain, atau atur ulang filter aktif.'
-                                    : 'Agenda UKM, BEM, HIMA, fakultas, dan komunitas mahasiswa UNESA yang dipublikasikan akan tampil di halaman ini.'}
-                            </p>
-                        </div>
-                        {hasActiveFilters && (
-                            <Button variant="outline" onClick={resetFilters}>
-                                Tampilkan Semua Event
-                            </Button>
-                        )}
-                    </div>
-                ) : (
-                    <div className={`transition-opacity ${isFiltering ? 'opacity-60' : 'opacity-100'}`}>
-                        {leadEvent && (
-                            <>
-                                <FeaturedEventCard event={leadEvent} />
-                                <div className="mt-9 mb-4 flex items-center justify-between border-b border-border/70 pb-2.5">
-                                    <h2 className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
-                                        Agenda Mendatang Lainnya
-                                    </h2>
-                                    <span className="text-xs text-muted-foreground tabular-nums">
-                                        {gridEvents.length} acara
-                                    </span>
+                            {activeChips.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {activeChips.map((chip) => (
+                                        <button
+                                            key={chip.key}
+                                            type="button"
+                                            onClick={chip.onClear}
+                                            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                                        >
+                                            <span>{chip.label}</span>
+                                            <X className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                                        </button>
+                                    ))}
                                 </div>
-                            </>
-                        )}
-
-                        <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
-                            {gridEvents.map((ev, idx) => (
-                                <EventCard key={ev.id} event={ev} priority={!leadEvent && idx === 0} />
-                            ))}
+                            )}
                         </div>
+
+                        {events.length === 0 ? (
+                            <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card px-6 py-14 text-center">
+                                <CalendarSearch className="size-10 text-muted-foreground" aria-hidden="true" />
+                                <div className="max-w-md">
+                                    <h2 className="text-lg font-bold text-foreground">
+                                        {hasActiveFilters ? 'Tidak ada event yang cocok' : 'Belum ada event'}
+                                    </h2>
+                                    <p className="mt-1 text-sm text-muted-foreground">
+                                        {hasActiveFilters
+                                            ? 'Ubah kata kunci atau reset filter untuk melihat event lainnya.'
+                                            : 'Agenda kampus UNESA yang dipublikasikan akan tampil di halaman ini.'}
+                                    </p>
+                                </div>
+                                {hasActiveFilters && (
+                                    <Button variant="outline" onClick={resetFilters}>
+                                        Reset Filter
+                                    </Button>
+                                )}
+                            </div>
+                        ) : (
+                            <div className={`transition-opacity ${isFiltering ? 'opacity-60' : 'opacity-100'}`}>
+                                <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
+                                    {events.map((ev, idx) => (
+                                        <EventCard key={ev.id} event={ev} priority={idx === 0} />
+                                    ))}
+                                </div>
+                            </div>
+                        )}
                     </div>
-                )}
+                </div>
             </div>
         </AppLayout>
     );
