@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
@@ -9,7 +10,7 @@ use crate::services::ordering::{
     OrderError, ReserveTicketsParams, cancel_pending_order, confirm_simulated_payment, release_all_expired_orders,
     reserve_tickets,
 };
-use crate::services::payment::{PaymentProvider, active_provider};
+use crate::services::payment::{ActivePaymentProvider, DuitkuInvoiceParams, PaymentProvider, active_provider};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -57,6 +58,73 @@ fn handle_order_error(err: OrderError) -> laravel::Result<()> {
     }
 }
 
+async fn ensure_duitku_invoice(order: &mut Order, event_title: &str, tier_name: &str, user: &User) -> Option<String> {
+    let ActivePaymentProvider::Duitku(duitku) = active_provider() else {
+        return None;
+    };
+    if order.status != OrderStatus::Pending || order.payment_url.is_some() {
+        return None;
+    }
+    if !duitku.is_configured() {
+        return Some("Konfigurasi merchant Duitku belum lengkap.".to_string());
+    }
+
+    let now = laravel::now().timestamp();
+    let remaining_secs = (order.expires_at.as_second() - now.as_second()).max(60);
+    let expiry_period_minutes = ((remaining_secs + 59) / 60).clamp(1, 15);
+    let app_cfg = laravel::config();
+    let base_url = app_cfg.app.url.trim_end_matches('/');
+    let callback_url = duitku
+        .callback_url_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{base_url}/api/webhooks/payments/duitku"));
+    let return_url = format!("{base_url}/orders/{}/pay", order.order_code);
+    let raw_details = format!("{event_title} - {tier_name} ({}x)", order.quantity);
+    let product_details: String = raw_details.chars().take(200).collect();
+
+    match duitku
+        .create_invoice(
+            DuitkuInvoiceParams {
+                order_code: order.order_code.clone(),
+                amount_idr: order.total_idr,
+                product_details,
+                customer_name: user.name.clone(),
+                customer_email: user.email.clone(),
+                callback_url,
+                return_url,
+                expiry_period_minutes,
+            },
+            now.as_second().saturating_mul(1000),
+        )
+        .await
+    {
+        Ok(inv) => {
+            let order_id = order.id;
+            let pref = inv.reference.clone();
+            let purl = inv.payment_url.clone();
+            if let Err(err) = db::query!(
+                "UPDATE orders SET payment_reference = {pref}, payment_url = {purl}, updated_at = {now} \
+                 WHERE id = {order_id} AND status = 'pending'"
+            )
+            .update()
+            .await
+            {
+                tracing::warn!(order_code = %order.order_code, error = %err, "Failed to persist Duitku invoice URL");
+            }
+            order.payment_reference = Some(inv.reference);
+            order.payment_url = Some(inv.payment_url);
+            None
+        }
+        Err(err) => {
+            tracing::warn!(order_code = %order.order_code, error = %err, "Duitku createInvoice failed");
+            Some("Gagal menghubungi gateway Duitku saat ini. Muat ulang halaman untuk mencoba lagi.".to_string())
+        }
+    }
+}
+
 /// Reserves paid tickets or issues free tickets immediately (`POST /events/{event}/checkout`).
 pub async fn store(
     Authenticated(user): Authenticated<User>,
@@ -73,7 +141,7 @@ pub async fn store(
         })
         .collect();
 
-    let order = match reserve_tickets(ReserveTicketsParams {
+    let mut order = match reserve_tickets(ReserveTicketsParams {
         user_id: user.id,
         event_id: event.id,
         ticket_tier_id: form.ticket_tier_id,
@@ -100,9 +168,17 @@ pub async fn store(
         inertia::flash("toast", msg)?;
         Ok(Redirect::to("/tickets"))
     } else {
-        let is_simulation = active_provider().is_simulation();
-        let toast_msg = if is_simulation {
+        let provider = active_provider();
+        if matches!(provider, ActivePaymentProvider::Duitku(_)) {
+            order.load((Order::event, Order::ticket_tier)).await?;
+            let event_title = order.event.title.clone();
+            let tier_name = order.ticket_tier.name.clone();
+            let _ = ensure_duitku_invoice(&mut order, &event_title, &tier_name, &user).await;
+        }
+        let toast_msg = if provider.is_simulation() {
             "Tiket berhasil ditahan selama 15 menit. Selesaikan pembayaran QRIS simulasi sebelum waktu habis."
+        } else if provider.provider_name() == "duitku" {
+            "Tiket berhasil ditahan selama 15 menit. Lanjutkan pembayaran melalui halaman Duitku sebelum waktu habis."
         } else {
             "Tiket berhasil ditahan selama 15 menit. Pindai kode QRIS sebelum waktu habis untuk menerbitkan e-tiket."
         };
@@ -111,7 +187,7 @@ pub async fn store(
     }
 }
 
-/// Displays the simulated QRIS payment countdown page (`GET /orders/{order}/pay`).
+/// Displays the payment countdown and QRIS/Duitku checkout page (`GET /orders/{order}/pay`).
 pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order) -> laravel::Result<Page> {
     laravel::abort_unless(order.user_id == user.id, 403)?;
 
@@ -122,11 +198,17 @@ pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order
     }
 
     order.load((Order::event, Order::ticket_tier)).await?;
+    let event_title = order.event.title.clone();
+    let tier_name = order.ticket_tier.name.clone();
+    let gateway_error = ensure_duitku_invoice(&mut order, &event_title, &tier_name, &user).await;
+
     let event: &Event = &order.event;
     let tier: &TicketTier = &order.ticket_tier;
 
     let provider = active_provider();
+    let payment_provider = provider.provider_name().to_string();
     let is_simulation = provider.is_simulation();
+    let payment_url = order.payment_url.clone();
     let reference = order
         .payment_reference
         .clone()
@@ -145,6 +227,9 @@ pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order
             tier,
             attendees,
             qris_payload,
+            payment_url,
+            payment_provider,
+            gateway_error,
             is_expired,
             is_simulation,
             server_now_ts,

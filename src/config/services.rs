@@ -41,6 +41,14 @@ pub struct PaymentConfig {
     pub xendit_callback_token: Option<String>,
     #[env("XENDIT_SECRET_KEY")]
     pub xendit_secret_key: Option<String>,
+    #[env("DUITKU_MERCHANT_CODE")]
+    pub duitku_merchant_code: Option<String>,
+    #[env("DUITKU_API_KEY")]
+    pub duitku_api_key: Option<String>,
+    #[env("DUITKU_IS_PRODUCTION", default = false)]
+    pub duitku_is_production: bool,
+    #[env("DUITKU_CALLBACK_URL")]
+    pub duitku_callback_url: Option<String>,
 }
 
 impl std::fmt::Debug for PaymentConfig {
@@ -60,6 +68,10 @@ impl std::fmt::Debug for PaymentConfig {
                 "xendit_secret_key",
                 &self.xendit_secret_key.as_ref().map(|_| "[REDACTED]"),
             )
+            .field("duitku_merchant_code", &self.duitku_merchant_code)
+            .field("duitku_api_key", &self.duitku_api_key.as_ref().map(|_| "[REDACTED]"))
+            .field("duitku_is_production", &self.duitku_is_production)
+            .field("duitku_callback_url", &self.duitku_callback_url)
             .finish()
     }
 }

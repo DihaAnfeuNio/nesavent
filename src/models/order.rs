@@ -32,6 +32,7 @@ pub struct Order {
     pub status: OrderStatus,
     pub payment_method: PaymentMethod,
     pub payment_reference: Option<String>,
+    pub payment_url: Option<String>,
     pub expires_at: Timestamp,
     pub paid_at: Option<Timestamp>,
     pub attendees_json: String,

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use laravel::config::Section;
 use laravel::http::{HeaderMap, Json, Response, StatusCode};
 use laravel::prelude::*;
@@ -8,13 +10,14 @@ use crate::config::services::PaymentConfig;
 use crate::services::ordering::{
     WebhookSettlementError, WebhookSettlementOutcome, WebhookSettlementParams, settle_order_from_webhook,
 };
-use crate::services::payment::{MidtransQrisProvider, XenditQrisProvider};
+use crate::services::payment::{DuitkuProvider, MidtransQrisProvider, XenditQrisProvider};
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum WebhookProvider {
     Midtrans,
     Xendit,
+    Duitku,
 }
 
 fn parse_idr_amount_str(raw: &str) -> Option<i64> {
@@ -266,6 +269,104 @@ async fn handle_xendit(config: &PaymentConfig, callback_token: Option<&str>, raw
     outcome_to_response(outcome)
 }
 
+fn extract_duitku_fields(raw_body: &str) -> Result<BTreeMap<String, String>, ()> {
+    let trimmed = raw_body.trim();
+    if trimmed.starts_with('{') {
+        let Ok(Value::Object(map)) = serde_json::from_str::<Value>(trimmed) else {
+            return Err(());
+        };
+        let mut out = BTreeMap::new();
+        for (k, v) in map {
+            match v {
+                Value::String(s) => {
+                    out.insert(k, s);
+                }
+                Value::Number(n) => {
+                    out.insert(k, n.to_string());
+                }
+                _ => {}
+            }
+        }
+        return Ok(out);
+    }
+
+    serde_urlencoded::from_str::<BTreeMap<String, String>>(raw_body).map_err(|_| ())
+}
+
+async fn handle_duitku(config: &PaymentConfig, raw_body: &str) -> Response {
+    let provider = DuitkuProvider::new(
+        config.duitku_merchant_code.clone(),
+        config.duitku_api_key.clone(),
+        config.duitku_is_production,
+        config.duitku_callback_url.clone(),
+    );
+
+    let Ok(fields) = extract_duitku_fields(raw_body) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "Payload callback Duitku tidak valid." })),
+        )
+            .into_response();
+    };
+
+    let get_field = |key: &str| fields.get(key).map(|s| s.trim()).filter(|s| !s.is_empty());
+
+    let merchant_code = get_field("merchantCode").unwrap_or_default();
+    let amount_raw = get_field("amount").unwrap_or_default();
+    let merchant_order_id = get_field("merchantOrderId").unwrap_or_default();
+    let signature = get_field("signature").unwrap_or_default();
+
+    if merchant_code.is_empty()
+        || amount_raw.is_empty()
+        || merchant_order_id.is_empty()
+        || signature.is_empty()
+        || !provider.verify_callback_signature(merchant_code, amount_raw, merchant_order_id, signature)
+    {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": "Tanda tangan webhook Duitku tidak valid atau belum dikonfigurasi." })),
+        )
+            .into_response();
+    }
+
+    let result_code = get_field("resultCode").unwrap_or_default();
+    if result_code != "00" {
+        return (
+            StatusCode::OK,
+            Json(json!({
+                "status": "ignored",
+                "order_code": merchant_order_id,
+                "result_code": result_code,
+            })),
+        )
+            .into_response();
+    }
+
+    let Some(amount_idr) = parse_idr_amount_str(amount_raw) else {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "error": "Format amount Duitku tidak valid." })),
+        )
+            .into_response();
+    };
+
+    let external_event_id = get_field("reference")
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{merchant_order_id}:{result_code}"));
+
+    let outcome = settle_order_from_webhook(WebhookSettlementParams {
+        provider: "duitku",
+        external_event_id,
+        order_code: merchant_order_id.to_string(),
+        amount_idr,
+        payload_json: raw_body.to_string(),
+        now: laravel::now().timestamp(),
+    })
+    .await;
+
+    outcome_to_response(outcome)
+}
+
 /// Handles signed idempotent payment gateway webhooks (`POST /api/webhooks/payments/{provider}`).
 pub async fn handle(
     Params(provider): Params<WebhookProvider>,
@@ -281,6 +382,7 @@ pub async fn handle(
     let response = match provider {
         WebhookProvider::Midtrans => handle_midtrans(&config, &raw_body).await,
         WebhookProvider::Xendit => handle_xendit(&config, callback_token.as_deref(), &raw_body).await,
+        WebhookProvider::Duitku => handle_duitku(&config, &raw_body).await,
     };
 
     Ok(response)

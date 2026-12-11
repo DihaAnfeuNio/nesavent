@@ -34,7 +34,7 @@ export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled';
 export type TicketStatus = 'valid' | 'cancelled';
 export type PayoutStatus = 'pending' | 'approved' | 'paid' | 'rejected';
 export type RefundStatus = 'pending' | 'approved' | 'rejected';
-export type PaymentMethod = 'simulated_qris' | 'midtrans_qris' | 'xendit_qris' | 'free';
+export type PaymentMethod = 'simulated_qris' | 'midtrans_qris' | 'xendit_qris' | 'duitku' | 'free';
 export type PromoDiscountType = 'fixed_idr' | 'percent';
 
 export interface SelectOption {
@@ -298,6 +298,7 @@ export interface OrderModel {
     status: OrderStatus;
     payment_method: PaymentMethod;
     payment_reference: string | null;
+    payment_url?: string | null;
     expires_at: string;
     paid_at: string | null;
     attendees_json: string;

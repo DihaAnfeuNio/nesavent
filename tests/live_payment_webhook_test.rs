@@ -1,19 +1,28 @@
+#[cfg(feature = "sqlite")]
 use std::path::PathBuf;
+#[cfg(feature = "sqlite")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use app::domain::unesa::{EventStatus, OrderStatus, PaymentMethod};
 use app::models::{Event, Order, Organizer, PaymentWebhookEvent, Ticket, TicketTier, User};
+#[cfg(feature = "sqlite")]
 use app::services::ordering::release_all_expired_orders;
-use app::services::payment::{MidtransQrisProvider, PaymentProvider, XenditQrisProvider};
+use app::services::payment::{DuitkuProvider, MidtransQrisProvider, PaymentProvider, XenditQrisProvider};
 use app::services::ticket_crypto::{app_signing_key, verify_qr_payload};
+#[cfg(feature = "sqlite")]
 use laravel::db;
+use laravel::http::{Method, client};
 use laravel::mail::{self, Message};
 use laravel::testing::prelude::*;
+#[cfg(feature = "sqlite")]
 use laravel::time::{Dates, ToSpan};
-use sha2::{Digest, Sha512};
+use md5::Md5;
+use sha2::{Digest, Sha256, Sha512};
 
+#[cfg(feature = "sqlite")]
 struct TempSqliteCleanup(PathBuf);
 
+#[cfg(feature = "sqlite")]
 impl Drop for TempSqliteCleanup {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
@@ -42,12 +51,26 @@ fn xendit_app() -> Application {
         .create()
 }
 
+fn duitku_app() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("APP_URL", "https://nesavent.id"),
+            ("PAYMENT_PROVIDER", "duitku"),
+            ("DUITKU_MERCHANT_CODE", "DS0001"),
+            ("DUITKU_API_KEY", "duitku-sandbox-api-key-999"),
+            ("DUITKU_IS_PRODUCTION", "false"),
+        ])
+        .create()
+}
+
 fn unconfigured_gateway_app() -> Application {
     app::testing::configure()
         .with_envs([
             ("PAYMENT_PROVIDER", "midtrans"),
             ("MIDTRANS_SERVER_KEY", ""),
             ("XENDIT_CALLBACK_TOKEN", ""),
+            ("DUITKU_MERCHANT_CODE", ""),
+            ("DUITKU_API_KEY", ""),
         ])
         .create()
 }
@@ -56,6 +79,11 @@ fn sign_midtrans(order_id: &str, status_code: &str, gross_amount: &str, server_k
     let raw = format!("{order_id}{status_code}{gross_amount}{server_key}");
     let digest = Sha512::digest(raw.as_bytes());
     hex::encode(digest)
+}
+
+fn sign_duitku_callback(merchant_code: &str, amount: &str, merchant_order_id: &str, api_key: &str) -> String {
+    let raw = format!("{merchant_code}{amount}{merchant_order_id}{api_key}");
+    hex::encode(Md5::digest(raw.as_bytes()))
 }
 
 async fn seed_paid_tier_event() -> laravel::Result<(Organizer, Event, TicketTier)> {
@@ -106,6 +134,176 @@ fn provider_signature_helpers_and_payloads_verify_in_constant_time() {
     assert!(xnd.verify_callback_token(Some("xnd-secret-token")));
     assert!(!xnd.verify_callback_token(Some("wrong-token")));
     assert!(!xnd.verify_callback_token(None));
+
+    let dtk = DuitkuProvider::new(
+        Some("DS12345".to_string()),
+        Some("secret-duitku-key".to_string()),
+        false,
+        None,
+    );
+    assert!(dtk.is_configured());
+    assert_eq!(
+        dtk.create_invoice_endpoint(),
+        "https://api-sandbox.duitku.com/api/merchant/createInvoice"
+    );
+    let expected_req_sig = hex::encode(Sha256::digest(b"DS123451705318245000secret-duitku-key"));
+    assert_eq!(
+        dtk.sign_create_invoice(1705318245000).as_deref(),
+        Some(expected_req_sig.as_str())
+    );
+    let dtk_cb_sig = sign_duitku_callback("DS12345", "50000", "ORD-TEST03", "secret-duitku-key");
+    assert!(dtk.verify_callback_signature("DS12345", "50000", "ORD-TEST03", &dtk_cb_sig));
+    assert!(!dtk.verify_callback_signature("DS99999", "50000", "ORD-TEST03", &dtk_cb_sig));
+    assert!(!dtk.verify_callback_signature("DS12345", "10000", "ORD-TEST03", &dtk_cb_sig));
+    assert!(!dtk.verify_callback_signature("DS12345", "50000", "ORD-TEST03", "deadbeef"));
+}
+
+#[laravel::test(app = duitku_app)]
+async fn duitku_checkout_create_invoice_and_form_webhook_settles_idempotently(app: Application) -> laravel::Result<()> {
+    let mail = mail::fake();
+    let http = client::fake().with(
+        "https://api-sandbox.duitku.com/api/merchant/createInvoice",
+        client::response().json(json!({
+            "merchantCode": "DS0001",
+            "reference": "DTK-INV-20261211",
+            "paymentUrl": "https://sandbox.duitku.com/topup/topupdirectv2.aspx?ref=DTK-INV-20261211",
+            "statusCode": "00",
+            "statusMessage": "SUCCESS"
+        })),
+    );
+
+    let (_org, event, tier) = seed_paid_tier_event().await?;
+    let buyer = User::factory().unesa_student().create().await?;
+
+    app.post(format!("/events/{}/checkout", event.slug))
+        .acting_as(&buyer)
+        .json(json!({
+            "ticket_tier_id": tier.id,
+            "quantity": 2,
+            "attendees": [
+                { "name": "Diha Peserta", "nim": "24051204001" },
+                { "name": "Nio Peserta", "nim": "24051204002" }
+            ]
+        }))
+        .await
+        .assert_redirect();
+
+    let order = Order::query()
+        .filter(Order::user_id.eq(buyer.id))
+        .first()
+        .await?
+        .expect("Duitku order must be created");
+    assert_eq!(order.status, OrderStatus::Pending);
+    assert_eq!(order.payment_method, PaymentMethod::Duitku);
+    assert_eq!(order.payment_reference.as_deref(), Some("DTK-INV-20261211"));
+    assert_eq!(
+        order.payment_url.as_deref(),
+        Some("https://sandbox.duitku.com/topup/topupdirectv2.aspx?ref=DTK-INV-20261211")
+    );
+
+    http.assert_sent(|request| {
+        request.method() == Method::POST
+            && request.url() == "https://api-sandbox.duitku.com/api/merchant/createInvoice"
+            && request.has_header("x-duitku-merchantcode", "DS0001")
+            && request.header("x-duitku-timestamp").is_some()
+            && request.header("x-duitku-signature").is_some()
+            && request.data()["paymentAmount"] == 50_000
+            && request.data()["merchantOrderId"] == order.order_code
+            && request.data()["callbackUrl"] == "https://nesavent.id/api/webhooks/payments/duitku"
+            && request.data()["returnUrl"] == format!("https://nesavent.id/orders/{}/pay", order.order_code)
+    });
+
+    app.get(format!("/orders/{}/pay", order.order_code))
+        .acting_as(&buyer)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("payment_provider", "duitku")
+        .equals(
+            "payment_url",
+            "https://sandbox.duitku.com/topup/topupdirectv2.aspx?ref=DTK-INV-20261211",
+        )
+        .equals("is_simulation", false)
+        .etc();
+
+    // 1) Invalid MD5 signature -> 401
+    app.post("/api/webhooks/payments/duitku")
+        .form([
+            ("merchantCode", "DS0001"),
+            ("amount", "50000"),
+            ("merchantOrderId", order.order_code.as_str()),
+            ("resultCode", "00"),
+            ("reference", "DTK-INV-20261211"),
+            ("signature", "00000000000000000000000000000000"),
+        ])
+        .await
+        .assert_unauthorized();
+
+    let valid_sig = sign_duitku_callback("DS0001", "50000", &order.order_code, "duitku-sandbox-api-key-999");
+
+    // 2) Non-00 resultCode is ignored cleanly without settling
+    app.post("/api/webhooks/payments/duitku")
+        .form([
+            ("merchantCode", "DS0001"),
+            ("amount", "50000"),
+            ("merchantOrderId", order.order_code.as_str()),
+            ("resultCode", "01"),
+            ("reference", "DTK-INV-20261211"),
+            ("signature", valid_sig.as_str()),
+        ])
+        .await
+        .assert_ok()
+        .assert_json(json!({ "status": "ignored", "order_code": order.order_code, "result_code": "01" }));
+
+    // 3) Amount mismatch with valid signature for tampered amount -> 422
+    let mismatch_sig = sign_duitku_callback("DS0001", "10000", &order.order_code, "duitku-sandbox-api-key-999");
+    app.post("/api/webhooks/payments/duitku")
+        .form([
+            ("merchantCode", "DS0001"),
+            ("amount", "10000"),
+            ("merchantOrderId", order.order_code.as_str()),
+            ("resultCode", "00"),
+            ("reference", "DTK-INV-20261211"),
+            ("signature", mismatch_sig.as_str()),
+        ])
+        .await
+        .assert_unprocessable();
+
+    // 4) Valid form callback -> 200 settled, order paid, 2 tickets issued
+    app.post("/api/webhooks/payments/duitku")
+        .form([
+            ("merchantCode", "DS0001"),
+            ("amount", "50000"),
+            ("merchantOrderId", order.order_code.as_str()),
+            ("resultCode", "00"),
+            ("reference", "DTK-INV-20261211"),
+            ("signature", valid_sig.as_str()),
+        ])
+        .await
+        .assert_ok()
+        .assert_json(json!({ "status": "settled", "order_code": order.order_code }));
+
+    let settled = Order::find_or_fail(order.id).await?;
+    assert_eq!(settled.status, OrderStatus::Paid);
+    assert_eq!(Ticket::query().filter(Ticket::order_id.eq(order.id)).count().await?, 2);
+    mail.assert_sent_times::<Message>(1);
+
+    // 5) Replay -> 200 already_processed
+    app.post("/api/webhooks/payments/duitku")
+        .form([
+            ("merchantCode", "DS0001"),
+            ("amount", "50000"),
+            ("merchantOrderId", order.order_code.as_str()),
+            ("resultCode", "00"),
+            ("reference", "DTK-INV-20261211"),
+            ("signature", valid_sig.as_str()),
+        ])
+        .await
+        .assert_ok()
+        .assert_json(json!({ "status": "already_processed", "order_code": order.order_code }));
+    assert_eq!(Ticket::query().filter(Ticket::order_id.eq(order.id)).count().await?, 2);
+
+    Ok(())
 }
 
 #[laravel::test(app = unconfigured_gateway_app)]
@@ -471,6 +669,7 @@ async fn xendit_webhook_validates_token_amount_and_live_ui(app: Application) -> 
     Ok(())
 }
 
+#[cfg(feature = "sqlite")]
 #[laravel::test]
 async fn concurrent_webhook_replay_and_expiry_race_never_corrupt_counts_or_oversell() -> laravel::Result<()> {
     let unique = SystemTime::now()

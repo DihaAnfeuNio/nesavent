@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { AlertTriangle, CheckCircle2, Clock, QrCode, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, CreditCard, ExternalLink, QrCode, RefreshCw, XCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -18,6 +18,9 @@ export default function Pay({
     tier,
     attendees,
     qris_payload,
+    payment_url,
+    payment_provider,
+    gateway_error,
     is_expired,
     is_simulation,
     server_now_ts,
@@ -27,6 +30,9 @@ export default function Pay({
     tier: TicketTierModel;
     attendees: OrderAttendee[];
     qris_payload: string;
+    payment_url?: string | null;
+    payment_provider?: string;
+    gateway_error?: string | null;
     is_expired: boolean;
     is_simulation: boolean;
     server_now_ts?: number;
@@ -53,6 +59,7 @@ export default function Pay({
     const secs = String(remainingSec % 60).padStart(2, '0');
     const effectiveExpired = is_expired || remainingSec === 0 || order.status === 'expired';
     const canAct = order.status === 'pending' && !effectiveExpired;
+    const isDuitku = payment_provider === 'duitku';
 
     useEffect(() => {
         if (is_simulation || !canAct) return;
@@ -113,6 +120,17 @@ export default function Pay({
                             </AlertDescription>
                         </div>
                     </Alert>
+                ) : canAct && isDuitku ? (
+                    <Alert variant="info">
+                        <CreditCard />
+                        <div className="flex flex-col gap-1">
+                            <AlertTitle>Pembayaran Online via Duitku</AlertTitle>
+                            <AlertDescription>
+                                Anda dapat membayar menggunakan QRIS, Virtual Account bank, atau E-Wallet melalui
+                                halaman aman Duitku. Status pesanan diperbarui otomatis setelah pembayaran berhasil.
+                            </AlertDescription>
+                        </div>
+                    </Alert>
                 ) : canAct ? (
                     <Alert variant="info">
                         <QrCode />
@@ -165,7 +183,7 @@ export default function Pay({
                     <Card className="md:col-span-6">
                         <CardHeader>
                             <CardTitle className="flex items-center justify-between gap-2 text-lg">
-                                <span>Kode QRIS</span>
+                                <span>{isDuitku ? 'Pembayaran Duitku' : 'Kode QRIS'}</span>
                                 {canAct && (
                                     <Badge variant="warning" className="font-mono text-xs">
                                         <Clock className="size-3" />
@@ -177,19 +195,52 @@ export default function Pay({
                         </CardHeader>
 
                         <CardContent className="flex flex-col items-center gap-4">
-                            <div className="rounded-2xl border border-border bg-white p-5 shadow-2xs">
-                                <QRCodeSVG
-                                    value={qris_payload}
-                                    size={200}
-                                    level="M"
-                                    includeMargin={false}
-                                    className={!canAct ? 'opacity-30 grayscale' : ''}
-                                />
-                            </div>
-                            <p className="text-center text-xs text-muted-foreground">
-                                Referensi:{' '}
-                                <code className="font-mono font-semibold">{order.payment_reference ?? '-'}</code>
-                            </p>
+                            {isDuitku ? (
+                                <div className="flex w-full flex-col items-center gap-3 rounded-2xl border border-border bg-muted/30 p-5 text-center">
+                                    <CreditCard className="size-10 text-unesa-navy" />
+                                    <div className="flex flex-col gap-1">
+                                        <p className="text-sm font-bold text-foreground">
+                                            {canAct
+                                                ? payment_url
+                                                    ? 'Invoice Duitku Siap Dibayar'
+                                                    : 'Tautan Pembayaran Belum Tersedia'
+                                                : order.status === 'paid'
+                                                  ? 'Pembayaran Selesai'
+                                                  : 'Sesi Pembayaran Berakhir'}
+                                        </p>
+                                        <p className="text-xs text-muted-foreground">
+                                            Referensi:{' '}
+                                            <code className="font-mono font-semibold">
+                                                {order.payment_reference ?? '-'}
+                                            </code>
+                                        </p>
+                                    </div>
+                                    {canAct && !payment_url && gateway_error && (
+                                        <Alert variant="destructive" className="text-left">
+                                            <AlertTriangle />
+                                            <AlertDescription>{gateway_error}</AlertDescription>
+                                        </Alert>
+                                    )}
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="rounded-2xl border border-border bg-white p-5 shadow-2xs">
+                                        <QRCodeSVG
+                                            value={qris_payload}
+                                            size={200}
+                                            level="M"
+                                            includeMargin={false}
+                                            className={!canAct ? 'opacity-30 grayscale' : ''}
+                                        />
+                                    </div>
+                                    <p className="text-center text-xs text-muted-foreground">
+                                        Referensi:{' '}
+                                        <code className="font-mono font-semibold">
+                                            {order.payment_reference ?? '-'}
+                                        </code>
+                                    </p>
+                                </>
+                            )}
 
                             {canAct ? (
                                 <div className="flex w-full flex-col gap-2.5 pt-2">
@@ -204,6 +255,39 @@ export default function Pay({
                                             <CheckCircle2 data-icon="inline-start" />
                                             {processing ? 'Memproses...' : 'Simulasikan Pembayaran Berhasil'}
                                         </Button>
+                                    ) : isDuitku ? (
+                                        payment_url ? (
+                                            <>
+                                                <a
+                                                    href={payment_url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className={buttonVariants({
+                                                        variant: 'gold',
+                                                        size: 'lg',
+                                                        className: 'w-full',
+                                                    })}
+                                                >
+                                                    <ExternalLink data-icon="inline-start" />
+                                                    Bayar Sekarang di Duitku
+                                                </a>
+                                                <p className="rounded-lg border border-border bg-muted/50 px-3 py-2.5 text-center text-xs text-muted-foreground">
+                                                    Halaman ini memperbarui status pesanan secara otomatis setelah
+                                                    pembayaran di Duitku terkonfirmasi.
+                                                </p>
+                                            </>
+                                        ) : (
+                                            <Button
+                                                variant="gold"
+                                                size="lg"
+                                                disabled={processing}
+                                                onClick={() => router.reload()}
+                                                className="w-full"
+                                            >
+                                                <RefreshCw data-icon="inline-start" />
+                                                Muat Ulang Tautan Pembayaran
+                                            </Button>
+                                        )
                                     ) : (
                                         <p className="rounded-lg border border-border bg-muted/50 px-3 py-2.5 text-center text-xs text-muted-foreground">
                                             Menunggu konfirmasi pembayaran QRIS otomatis. Jangan tutup halaman ini

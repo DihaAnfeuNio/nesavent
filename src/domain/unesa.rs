@@ -272,6 +272,7 @@ pub enum PaymentMethod {
     SimulatedQris,
     MidtransQris,
     XenditQris,
+    Duitku,
     Free,
 }
 
@@ -279,6 +280,7 @@ impl_domain_enum!(PaymentMethod {
     SimulatedQris => ("simulated_qris", "Simulasi QRIS"),
     MidtransQris => ("midtrans_qris", "Midtrans QRIS"),
     XenditQris => ("xendit_qris", "Xendit QRIS"),
+    Duitku => ("duitku", "Duitku"),
     Free => ("free", "Tiket Gratis"),
 });
 

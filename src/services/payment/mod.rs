@@ -1,13 +1,15 @@
+pub mod duitku;
 pub mod midtrans;
 pub mod xendit;
 
 use crate::config::services::PaymentConfig;
 use crate::domain::unesa::PaymentMethod;
 
+pub use duitku::{DuitkuInvoiceParams, DuitkuInvoiceResponse, DuitkuProvider};
 pub use midtrans::MidtransQrisProvider;
 pub use xendit::XenditQrisProvider;
 
-/// Payment gateway abstraction so simulated QRIS can be swapped for a real provider (Midtrans/Xendit) cleanly.
+/// Payment gateway abstraction so simulated QRIS can be swapped for a real provider (Midtrans/Xendit/Duitku) cleanly.
 pub trait PaymentProvider: Send + Sync {
     fn provider_name(&self) -> &'static str;
     fn payment_method(&self) -> PaymentMethod;
@@ -49,6 +51,7 @@ pub enum ActivePaymentProvider {
     Simulated(SimulatedQrisProvider),
     Midtrans(MidtransQrisProvider),
     Xendit(XenditQrisProvider),
+    Duitku(DuitkuProvider),
 }
 
 impl PaymentProvider for ActivePaymentProvider {
@@ -57,6 +60,7 @@ impl PaymentProvider for ActivePaymentProvider {
             Self::Simulated(p) => p.provider_name(),
             Self::Midtrans(p) => p.provider_name(),
             Self::Xendit(p) => p.provider_name(),
+            Self::Duitku(p) => p.provider_name(),
         }
     }
 
@@ -65,6 +69,7 @@ impl PaymentProvider for ActivePaymentProvider {
             Self::Simulated(p) => p.payment_method(),
             Self::Midtrans(p) => p.payment_method(),
             Self::Xendit(p) => p.payment_method(),
+            Self::Duitku(p) => p.payment_method(),
         }
     }
 
@@ -73,6 +78,7 @@ impl PaymentProvider for ActivePaymentProvider {
             Self::Simulated(p) => p.is_simulation(),
             Self::Midtrans(p) => p.is_simulation(),
             Self::Xendit(p) => p.is_simulation(),
+            Self::Duitku(p) => p.is_simulation(),
         }
     }
 
@@ -81,6 +87,7 @@ impl PaymentProvider for ActivePaymentProvider {
             Self::Simulated(p) => p.create_qris_reference(order_code, amount_idr),
             Self::Midtrans(p) => p.create_qris_reference(order_code, amount_idr),
             Self::Xendit(p) => p.create_qris_reference(order_code, amount_idr),
+            Self::Duitku(p) => p.create_qris_reference(order_code, amount_idr),
         }
     }
 
@@ -89,6 +96,7 @@ impl PaymentProvider for ActivePaymentProvider {
             Self::Simulated(p) => p.build_qris_payload(order_code, reference, amount_idr),
             Self::Midtrans(p) => p.build_qris_payload(order_code, reference, amount_idr),
             Self::Xendit(p) => p.build_qris_payload(order_code, reference, amount_idr),
+            Self::Duitku(p) => p.build_qris_payload(order_code, reference, amount_idr),
         }
     }
 }
@@ -103,6 +111,12 @@ pub fn active_provider_from_config(config: &PaymentConfig) -> ActivePaymentProvi
         "xendit" | "xendit_qris" => ActivePaymentProvider::Xendit(XenditQrisProvider::new(
             config.xendit_callback_token.clone(),
             config.xendit_secret_key.clone(),
+        )),
+        "duitku" | "duitku_pop" => ActivePaymentProvider::Duitku(DuitkuProvider::new(
+            config.duitku_merchant_code.clone(),
+            config.duitku_api_key.clone(),
+            config.duitku_is_production,
+            config.duitku_callback_url.clone(),
         )),
         _ => ActivePaymentProvider::Simulated(SimulatedQrisProvider),
     }
