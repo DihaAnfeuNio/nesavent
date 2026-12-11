@@ -2,6 +2,7 @@ use app::domain::unesa::{
     AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrderStatus, TicketStatus,
 };
 use app::models::{Event, Order, Organizer, Ticket, TicketTier, User};
+#[cfg(feature = "sqlite")]
 use app::services::db_tx::with_write_tx;
 use app::services::event_lifecycle::{
     LifecycleError, UpdateTierParams, delete_event, delete_ticket_tier, transition_event_status, update_ticket_tier,

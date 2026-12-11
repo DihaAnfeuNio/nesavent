@@ -1,17 +1,24 @@
+#[cfg(feature = "sqlite")]
 use std::path::PathBuf;
+#[cfg(feature = "sqlite")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use app::domain::unesa::{OrderStatus, PaymentMethod};
 use app::models::{Event, Order, Organizer, Ticket, TicketTier, User};
+#[cfg(feature = "sqlite")]
 use app::services::ordering::{OrderError, ReserveTicketsParams, release_all_expired_orders, reserve_tickets};
 use app::services::payment::{PaymentProvider, SimulatedQrisProvider};
 use app::services::ticket_crypto::{QrVerifyError, generate_ticket_code, sign_qr_payload, verify_qr_payload};
+#[cfg(feature = "sqlite")]
 use laravel::db;
 use laravel::testing::prelude::*;
+#[cfg(feature = "sqlite")]
 use laravel::time::{Dates, ToSpan};
 
+#[cfg(feature = "sqlite")]
 struct TempSqliteCleanup(PathBuf);
 
+#[cfg(feature = "sqlite")]
 impl Drop for TempSqliteCleanup {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
@@ -20,6 +27,7 @@ impl Drop for TempSqliteCleanup {
     }
 }
 
+#[cfg(feature = "sqlite")]
 async fn apply_all_schema_for_temp_db(app: &Application) -> laravel::Result<()> {
     app.command("migrate").await.assert_successful();
     Ok(())
@@ -381,6 +389,7 @@ async fn checkout_simulated_qris_pay_cancel_and_status_guards_work(app: Applicat
     Ok(())
 }
 
+#[cfg(feature = "sqlite")]
 #[laravel::test]
 async fn checkout_ten_way_concurrency_prevents_oversell_and_expiry_release_is_idempotent() -> laravel::Result<()> {
     let unique = SystemTime::now()

@@ -49,6 +49,24 @@ Buka `http://127.0.0.1:8000` di browser. Untuk pengembangan dengan hot reload:
 npm run dev
 ```
 
+## Menjalankan dengan PostgreSQL Lokal (Docker)
+
+Jika ingin menguji atau menjalankan aplikasi secara lokal dengan PostgreSQL 17 ([docker-compose.yml](docker-compose.yml)):
+
+```bash
+# Gunakan POSTGRES_PORT=5433 jika port 5432 sudah dipakai container/database lain di host
+POSTGRES_PORT=5433 docker compose up -d postgres
+
+DB_CONNECTION=postgres DATABASE_URL=postgres://nesavent:nesavent@127.0.0.1:5433/nesavent \
+  cargo run --no-default-features --features postgres -- migrate
+
+DB_CONNECTION=postgres DATABASE_URL=postgres://nesavent:nesavent@127.0.0.1:5433/nesavent \
+  cargo run --no-default-features --features postgres -- db:seed
+
+DB_CONNECTION=postgres DATABASE_URL=postgres://nesavent:nesavent@127.0.0.1:5433/nesavent \
+  cargo run --no-default-features --features postgres
+```
+
 ## Deploy Produksi (Docker + PostgreSQL + Caddy)
 
 Paket produksi tersedia di [Dockerfile](Dockerfile), [docker-compose.prod.yml](docker-compose.prod.yml), dan [deploy/Caddyfile](deploy/Caddyfile) untuk domain utama `nesavent.id` dan portal `dashboard.nesavent.id` (dengan volume persisten untuk PostgreSQL, Redis, dan `storage/app/public`).

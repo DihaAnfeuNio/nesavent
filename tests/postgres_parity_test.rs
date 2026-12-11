@@ -1,4 +1,6 @@
+#[cfg(feature = "sqlite")]
 use std::path::PathBuf;
+#[cfg(feature = "sqlite")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use app::models::{Event, Organizer, TicketTier, User};
@@ -6,8 +8,10 @@ use app::services::db_tx::{self, with_write_tx};
 use laravel::db::{self, col};
 use laravel::testing::prelude::*;
 
+#[cfg(feature = "sqlite")]
 struct TempSqliteCleanup(PathBuf);
 
+#[cfg(feature = "sqlite")]
 impl Drop for TempSqliteCleanup {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
@@ -19,6 +23,7 @@ impl Drop for TempSqliteCleanup {
 #[derive(Debug, PartialEq, Eq)]
 enum TxProbeErr {
     DomainRejected,
+    #[cfg(feature = "sqlite")]
     Exhausted,
     Db(String),
 }

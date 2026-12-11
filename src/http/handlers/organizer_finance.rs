@@ -75,14 +75,14 @@ impl From<laravel::Error> for FinanceError {
 /// Computes available net revenue for payout requests on a specific event.
 pub(crate) async fn compute_event_payout_summary(event_id: i64) -> laravel::Result<EventPayoutSummaryProp> {
     let paid_revenue_idr = db::query!(
-        "SELECT COALESCE(SUM(total_idr), 0) AS total FROM orders WHERE event_id = {event_id} AND status = 'paid'"
+        "SELECT CAST(COALESCE(SUM(total_idr), 0) AS BIGINT) AS total FROM orders WHERE event_id = {event_id} AND status = 'paid'"
     )
     .scalar::<i64>()
     .await?
     .unwrap_or(0);
 
     let committed_payout_idr = db::query!(
-        "SELECT COALESCE(SUM(gross_amount_idr), 0) AS total FROM payout_requests \
+        "SELECT CAST(COALESCE(SUM(gross_amount_idr), 0) AS BIGINT) AS total FROM payout_requests \
          WHERE event_id = {event_id} AND status IN ('pending', 'approved', 'paid')"
     )
     .scalar::<i64>()
@@ -90,7 +90,7 @@ pub(crate) async fn compute_event_payout_summary(event_id: i64) -> laravel::Resu
     .unwrap_or(0);
 
     let pending_refund_idr = db::query!(
-        "SELECT COALESCE(SUM(amount_idr), 0) AS total FROM refund_requests \
+        "SELECT CAST(COALESCE(SUM(amount_idr), 0) AS BIGINT) AS total FROM refund_requests \
          WHERE event_id = {event_id} AND status = 'pending'"
     )
     .scalar::<i64>()

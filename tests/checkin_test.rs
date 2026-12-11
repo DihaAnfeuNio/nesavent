@@ -1,14 +1,19 @@
+#[cfg(feature = "sqlite")]
 use std::path::PathBuf;
+#[cfg(feature = "sqlite")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use app::domain::unesa::{EventStatus, OrganizerStatus};
 use app::models::{Event, Order, Organizer, Ticket, TicketTier, User};
+#[cfg(feature = "sqlite")]
 use app::services::checkin::{CheckInInput, CheckInOutcome, verify_and_check_in};
 use app::services::ticket_crypto::{app_signing_key, sign_qr_payload};
 use laravel::testing::prelude::*;
 
+#[cfg(feature = "sqlite")]
 struct TempSqliteCleanup(PathBuf);
 
+#[cfg(feature = "sqlite")]
 impl Drop for TempSqliteCleanup {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
@@ -250,6 +255,7 @@ async fn checkin_qr_and_manual_code_and_duplicate_and_tamper_guards_work(app: Ap
     Ok(())
 }
 
+#[cfg(feature = "sqlite")]
 #[laravel::test]
 async fn checkin_five_way_concurrent_double_scan_allows_strictly_one_entry() -> laravel::Result<()> {
     let unique = SystemTime::now()
