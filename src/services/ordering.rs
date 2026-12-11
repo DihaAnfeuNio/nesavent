@@ -2,18 +2,20 @@ use std::collections::BTreeSet;
 
 use laravel::db::{self, col};
 use laravel::errors::Status;
+use laravel::mail;
 use laravel::time::{Dates, Timestamp, ToSpan};
 use laravel::workflow;
 
 use crate::config::services::UnesaConfig;
 use crate::domain::unesa::{
-    AudienceType, EventStatus, OrderStatus, OrganizerStatus, PromoDiscountType, is_unesa_eligible_with_verification,
-    is_valid_nim,
+    AudienceType, EventStatus, OrderApprovalStatus, OrderStatus, OrganizerStatus, PromoDiscountType,
+    is_unesa_eligible_with_verification, is_valid_nim,
 };
 use crate::events::{OrderPaid, TierQuotaUpdated};
 use crate::jobs::NotifyWaitlistJob;
-use crate::models::{CustomRegistrationField, Order, OrderAttendee, TicketTier};
+use crate::models::{CustomRegistrationField, Order, OrderAttendee, TicketTier, User};
 use crate::services::db_tx::with_write_tx;
+use crate::services::mail_template::build_branded_message;
 use crate::services::payment::{PaymentProvider, active_provider};
 use crate::services::ticket_crypto::generate_ticket_code;
 use crate::workflows::{OrderHoldResolution, OrderHoldWorkflow, hold_token};
@@ -215,7 +217,7 @@ async fn release_expired_rows_in_tx(
 async fn release_expired_in_tx(now: Timestamp, filter_tier_id: Option<i64>) -> Result<Vec<(i64, i64)>, OrderError> {
     let expired_rows: Vec<ExpiredOrderRow> = db::table("orders")
         .select(["id", "event_id", "ticket_tier_id", "quantity", "promo_code_id"])
-        .filter(col("status").eq("pending") & col("expires_at").le(now))
+        .filter(col("status").eq("pending") & col("approval_status").eq("approved") & col("expires_at").le(now))
         .when_some(filter_tier_id, |q, tier_id| q.filter(col("ticket_tier_id").eq(tier_id)))
         .lock_for_update()
         .get()
@@ -227,7 +229,12 @@ async fn release_expired_in_tx(now: Timestamp, filter_tier_id: Option<i64>) -> R
 async fn release_user_expired_in_tx(now: Timestamp, user_id: i64) -> Result<Vec<(i64, i64)>, OrderError> {
     let expired_rows: Vec<ExpiredOrderRow> = db::table("orders")
         .select(["id", "event_id", "ticket_tier_id", "quantity", "promo_code_id"])
-        .filter(col("user_id").eq(user_id) & col("status").eq("pending") & col("expires_at").le(now))
+        .filter(
+            col("user_id").eq(user_id)
+                & col("status").eq("pending")
+                & col("approval_status").eq("approved")
+                & col("expires_at").le(now),
+        )
         .lock_for_update()
         .get()
         .await?;
@@ -362,7 +369,12 @@ pub async fn release_single_expired_order(order_id: i64, now: Timestamp) -> Resu
     let released_tiers = with_write_tx::<Vec<(i64, i64)>, OrderError, _, _>(|| async {
         let expired_rows: Vec<ExpiredOrderRow> = db::table("orders")
             .select(["id", "event_id", "ticket_tier_id", "quantity", "promo_code_id"])
-            .filter(col("id").eq(order_id) & col("status").eq("pending") & col("expires_at").le(now))
+            .filter(
+                col("id").eq(order_id)
+                    & col("status").eq("pending")
+                    & col("approval_status").eq("approved")
+                    & col("expires_at").le(now),
+            )
             .lock_for_update()
             .get()
             .await?;
@@ -453,9 +465,10 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
                 audience_type: String,
                 org_status: String,
                 custom_fields_json: Option<String>,
+                requires_approval: bool,
             }
             let event_row: Option<EventOrgRow> = db::query!(
-                "SELECT e.status AS event_status, e.audience_type, o.status AS org_status, e.custom_fields_json \
+                "SELECT e.status AS event_status, e.audience_type, o.status AS org_status, e.custom_fields_json, e.requires_approval \
                  FROM events e INNER JOIN organizers o ON o.id = e.organizer_id \
                  WHERE e.id = {event_id}"
             )
@@ -659,12 +672,17 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
             };
 
             let total_idr = (subtotal_idr - discount_idr).max(0);
-            let settles_immediately = total_idr == 0;
+            let is_free_order = total_idr == 0;
+            let settles_immediately = is_free_order && !event.requires_approval;
             let order_code = generate_order_code();
 
             if !settles_immediately {
                 let active_pending_count = db::table("orders")
-                    .filter(col("user_id").eq(user_id) & col("status").eq("pending") & col("expires_at").gt(now))
+                    .filter(
+                        col("user_id").eq(user_id)
+                            & col("status").eq("pending")
+                            & (col("approval_status").eq("pending_approval") | col("expires_at").gt(now)),
+                    )
                     .count()
                     .await? as i64;
 
@@ -672,7 +690,7 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
                     return Err(OrderError::validation(
                         "order",
                         format!(
-                            "Anda masih memiliki {MAX_ACTIVE_PENDING_ORDERS_PER_USER} pesanan menunggu pembayaran. Selesaikan atau batalkan salah satu pesanan sebelum membuat reservasi baru."
+                            "Anda masih memiliki {MAX_ACTIVE_PENDING_ORDERS_PER_USER} pesanan atau pengajuan pendaftaran yang sedang menunggu proses. Selesaikan atau batalkan salah satunya terlebih dahulu."
                         ),
                     ));
                 }
@@ -700,27 +718,50 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
                 return Err(OrderError::QuotaExhausted);
             }
 
-            let (status_str, payment_method_str, payment_ref, paid_at_val, exp_val): (
+            let (status_str, approval_status_str, payment_method_str, payment_ref, paid_at_val, exp_val): (
+                &str,
                 &str,
                 &str,
                 Option<String>,
                 Option<Timestamp>,
                 Timestamp,
             ) = if settles_immediately {
-                ("paid", "free", None, Some(now), now)
+                ("paid", "approved", "free", None, Some(now), now)
+            } else if event.requires_approval {
+                if is_free_order {
+                    ("pending", "pending_approval", "free", None, None, expires_at)
+                } else {
+                    let provider = active_provider();
+                    let ref_code = provider.create_qris_reference(&order_code, total_idr);
+                    (
+                        "pending",
+                        "pending_approval",
+                        provider.payment_method().as_str(),
+                        Some(ref_code),
+                        None,
+                        expires_at,
+                    )
+                }
             } else {
                 let provider = active_provider();
                 let ref_code = provider.create_qris_reference(&order_code, total_idr);
-                ("pending", provider.payment_method().as_str(), Some(ref_code), None, expires_at)
+                (
+                    "pending",
+                    "approved",
+                    provider.payment_method().as_str(),
+                    Some(ref_code),
+                    None,
+                    expires_at,
+                )
             };
 
             let unit_price_idr = tier.price_idr;
             let inserted_order_id = db::query!(
                 "INSERT INTO orders \
                  (order_code, user_id, event_id, ticket_tier_id, quantity, unit_price_idr, promo_code_id, discount_idr, total_idr, \
-                  status, payment_method, payment_reference, expires_at, paid_at, attendees_json, created_at, updated_at) \
+                  status, approval_status, payment_method, payment_reference, expires_at, paid_at, attendees_json, created_at, updated_at) \
                  VALUES ({order_code}, {user_id}, {event_id}, {ticket_tier_id}, {quantity}, {unit_price_idr}, {promo_code_id}, {discount_idr}, {total_idr}, \
-                         {status_str}, {payment_method_str}, {payment_ref}, {exp_val}, {paid_at_val}, {attendees_json}, {now}, {now}) \
+                         {status_str}, {approval_status_str}, {payment_method_str}, {payment_ref}, {exp_val}, {paid_at_val}, {attendees_json}, {now}, {now}) \
                  RETURNING id"
             )
             .insert_returning_id()
@@ -757,6 +798,7 @@ pub async fn reserve_tickets(params: ReserveTicketsParams) -> Result<Order, Orde
             laravel::report(err);
         }
     } else if order.status == OrderStatus::Pending
+        && order.approval_status == OrderApprovalStatus::Approved
         && let Err(err) = (OrderHoldWorkflow {
             order_id: order.id,
             expires_at: order.expires_at.as_second(),
@@ -785,6 +827,7 @@ pub async fn confirm_simulated_payment(order_id: i64, actor_user_id: i64, now: T
             ticket_tier_id: i64,
             quantity: i64,
             status: String,
+            approval_status: String,
             expires_at: Timestamp,
             attendees_json: String,
         }
@@ -796,6 +839,7 @@ pub async fn confirm_simulated_payment(order_id: i64, actor_user_id: i64, now: T
                 "ticket_tier_id",
                 "quantity",
                 "status",
+                "approval_status",
                 "expires_at",
                 "attendees_json",
             ])
@@ -811,6 +855,12 @@ pub async fn confirm_simulated_payment(order_id: i64, actor_user_id: i64, now: T
         if order.user_id != actor_user_id {
             return Err(OrderError::Forbidden(
                 "Anda tidak memiliki akses ke pesanan ini.".into(),
+            ));
+        }
+        if order.approval_status != OrderApprovalStatus::Approved.as_str() {
+            return Err(OrderError::validation(
+                "order",
+                "Pesanan masih menunggu persetujuan panitia atau telah ditolak.",
             ));
         }
         if order.status != "pending" || order.expires_at <= now {
@@ -978,6 +1028,340 @@ pub async fn cancel_pending_order(order_id: i64, actor_user_id: i64, now: Timest
     Order::find_or_fail(order_id).await.map_err(OrderError::from)
 }
 
+/// Approves a `pending_approval` registration: issues tickets immediately for free orders,
+/// or unlocks the 15-minute payment countdown for paid orders.
+pub async fn approve_pending_registration(
+    order_id: i64,
+    event_id: i64,
+    reviewer_user_id: i64,
+    now: Timestamp,
+) -> Result<Order, OrderError> {
+    struct ApprovalOutcome {
+        settled_free: bool,
+        user_id: i64,
+        tier_id: i64,
+        order_code: String,
+        event_title: String,
+        expires_at: Timestamp,
+    }
+
+    let outcome = with_write_tx::<ApprovalOutcome, OrderError, _, _>(|| async {
+        #[derive(db::FromRow)]
+        struct LockRow {
+            user_id: i64,
+            order_code: String,
+            ticket_tier_id: i64,
+            quantity: i64,
+            total_idr: i64,
+            status: String,
+            approval_status: String,
+            attendees_json: String,
+        }
+
+        let row: Option<LockRow> = db::table("orders")
+            .select([
+                "user_id",
+                "order_code",
+                "ticket_tier_id",
+                "quantity",
+                "total_idr",
+                "status",
+                "approval_status",
+                "attendees_json",
+            ])
+            .filter(col("id").eq(order_id) & col("event_id").eq(event_id))
+            .lock_for_update()
+            .first()
+            .await?;
+
+        let Some(order) = row else {
+            return Err(OrderError::NotFound("Pengajuan pendaftaran tidak ditemukan.".into()));
+        };
+        if order.status != "pending" || order.approval_status != OrderApprovalStatus::PendingApproval.as_str() {
+            return Err(OrderError::validation(
+                "approval",
+                "Pengajuan pendaftaran ini sudah diproses atau dibatalkan.",
+            ));
+        }
+
+        #[derive(db::FromRow)]
+        struct EvRow {
+            title: String,
+            status: String,
+            org_status: String,
+        }
+        let ev_row: Option<EvRow> = db::query!(
+            "SELECT e.title, e.status, o.status AS org_status \
+             FROM events e INNER JOIN organizers o ON o.id = e.organizer_id \
+             WHERE e.id = {event_id}"
+        )
+        .select_one_as()
+        .await?;
+        let Some(ev) = ev_row else {
+            return Err(OrderError::NotFound("Event tidak ditemukan.".into()));
+        };
+        if !matches!(ev.status.as_str(), "published" | "closed") || ev.org_status != OrganizerStatus::Approved.as_str()
+        {
+            return Err(OrderError::validation(
+                "approval",
+                "Pendaftaran tidak dapat disetujui karena event dibatalkan atau penyelenggara nonaktif.",
+            ));
+        }
+
+        let tier_id = order.ticket_tier_id;
+        let quantity = order.quantity;
+
+        if order.total_idr == 0 {
+            let updated = db::query!(
+                "UPDATE orders \
+                 SET status = 'paid', approval_status = 'approved', approved_by_user_id = {reviewer_user_id}, \
+                     approved_at = {now}, paid_at = {now}, expires_at = {now}, updated_at = {now} \
+                 WHERE id = {order_id} AND status = 'pending' AND approval_status = 'pending_approval'"
+            )
+            .update()
+            .await?;
+            if updated != 1 {
+                return Err(OrderError::validation(
+                    "approval",
+                    "Status pendaftaran berubah saat diproses.",
+                ));
+            }
+
+            let moved = db::query!(
+                "UPDATE ticket_tiers \
+                 SET reserved_count = reserved_count - {quantity}, sold_count = sold_count + {quantity}, updated_at = {now} \
+                 WHERE id = {tier_id} AND reserved_count >= {quantity}"
+            )
+            .update()
+            .await?;
+            if moved != 1 {
+                return Err(OrderError::Internal("Kuota reservasi tier tidak konsisten.".into()));
+            }
+
+            let attendees: Vec<OrderAttendee> = serde_json::from_str(&order.attendees_json)
+                .map_err(|err| OrderError::Internal(format!("Data peserta tidak valid: {err}")))?;
+            insert_issued_tickets(order_id, event_id, tier_id, order.user_id, &attendees, now).await?;
+
+            Ok(ApprovalOutcome {
+                settled_free: true,
+                user_id: order.user_id,
+                tier_id,
+                order_code: order.order_code,
+                event_title: ev.title,
+                expires_at: now,
+            })
+        } else {
+            let pay_expires_at = now.plus(15.minutes());
+            let updated = db::query!(
+                "UPDATE orders \
+                 SET approval_status = 'approved', approved_by_user_id = {reviewer_user_id}, \
+                     approved_at = {now}, expires_at = {pay_expires_at}, updated_at = {now} \
+                 WHERE id = {order_id} AND status = 'pending' AND approval_status = 'pending_approval'"
+            )
+            .update()
+            .await?;
+            if updated != 1 {
+                return Err(OrderError::validation(
+                    "approval",
+                    "Status pendaftaran berubah saat diproses.",
+                ));
+            }
+
+            Ok(ApprovalOutcome {
+                settled_free: false,
+                user_id: order.user_id,
+                tier_id,
+                order_code: order.order_code,
+                event_title: ev.title,
+                expires_at: pay_expires_at,
+            })
+        }
+    })
+    .await?;
+
+    if outcome.settled_free {
+        dispatch_tier_quota_updates([(event_id, outcome.tier_id)]).await;
+        if let Err(err) = (OrderPaid { order_id }).dispatch().await {
+            laravel::report(err);
+        }
+    } else {
+        if let Err(err) = (OrderHoldWorkflow {
+            order_id,
+            expires_at: outcome.expires_at.as_second(),
+        })
+        .start()
+        .unique(format!("orders.hold.{order_id}"))
+        .claim(hold_token(order_id))
+        .await
+        {
+            laravel::report(err);
+        }
+
+        if let Ok(Some(buyer)) = User::find(outcome.user_id).await {
+            let app_cfg = laravel::config();
+            let base_url = app_cfg.app.url.trim_end_matches('/');
+            let pay_url = format!("{base_url}/orders/{}/pay", outcome.order_code);
+            let _ = mail::to(&buyer)
+                .send(build_branded_message(
+                    format!("[Nesavent] Pendaftaran Disetujui - {}", outcome.event_title),
+                    format!("Pendaftaran Disetujui: {}", outcome.event_title),
+                    format!(
+                        "Halo {},\n\n\
+                        Panitia telah menyetujui pendaftaran Anda untuk acara {}.\n\
+                        Silakan selesaikan pembayaran pesanan {} dalam 15 menit untuk menerbitkan e-tiket Anda.",
+                        buyer.name, outcome.event_title, outcome.order_code
+                    ),
+                    Some(("Lanjutkan Pembayaran", &pay_url)),
+                ))
+                .await;
+        }
+    }
+
+    Order::find_or_fail(order_id).await.map_err(OrderError::from)
+}
+
+/// Rejects a `pending_approval` registration, cancels the order, and releases reserved quota + promo usage.
+pub async fn reject_pending_registration(
+    order_id: i64,
+    event_id: i64,
+    reviewer_user_id: i64,
+    approval_note: Option<String>,
+    now: Timestamp,
+) -> Result<Order, OrderError> {
+    struct RejectionOutcome {
+        user_id: i64,
+        tier_id: i64,
+        order_code: String,
+        event_title: String,
+        note: Option<String>,
+    }
+
+    let clean_note = approval_note
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let outcome = with_write_tx::<RejectionOutcome, OrderError, _, _>(|| {
+        let clean_note = clean_note.clone();
+        async move {
+            #[derive(db::FromRow)]
+            struct LockRow {
+                user_id: i64,
+                order_code: String,
+                ticket_tier_id: i64,
+                quantity: i64,
+                status: String,
+                approval_status: String,
+                promo_code_id: Option<i64>,
+            }
+
+            let row: Option<LockRow> = db::table("orders")
+                .select([
+                    "user_id",
+                    "order_code",
+                    "ticket_tier_id",
+                    "quantity",
+                    "status",
+                    "approval_status",
+                    "promo_code_id",
+                ])
+                .filter(col("id").eq(order_id) & col("event_id").eq(event_id))
+                .lock_for_update()
+                .first()
+                .await?;
+
+            let Some(order) = row else {
+                return Err(OrderError::NotFound("Pengajuan pendaftaran tidak ditemukan.".into()));
+            };
+            if order.status != "pending" || order.approval_status != OrderApprovalStatus::PendingApproval.as_str() {
+                return Err(OrderError::validation(
+                    "approval",
+                    "Pengajuan pendaftaran ini sudah diproses atau dibatalkan.",
+                ));
+            }
+
+            #[derive(db::FromRow)]
+            struct EvTitleRow {
+                title: String,
+            }
+            let ev_title: Option<EvTitleRow> = db::query!("SELECT title FROM events WHERE id = {event_id}")
+                .select_one_as()
+                .await?;
+            let event_title = ev_title
+                .map(|r| r.title)
+                .unwrap_or_else(|| "Acara Nesavent".to_string());
+
+            let updated = db::query!(
+                "UPDATE orders \
+                 SET status = 'cancelled', approval_status = 'rejected', approval_note = {clean_note}, \
+                     approved_by_user_id = {reviewer_user_id}, approved_at = {now}, updated_at = {now} \
+                 WHERE id = {order_id} AND status = 'pending' AND approval_status = 'pending_approval'"
+            )
+            .update()
+            .await?;
+            if updated != 1 {
+                return Err(OrderError::validation(
+                    "approval",
+                    "Status pendaftaran berubah saat diproses.",
+                ));
+            }
+
+            let tier_id = order.ticket_tier_id;
+            let quantity = order.quantity;
+            db::query!(
+                "UPDATE ticket_tiers SET reserved_count = reserved_count - {quantity}, updated_at = {now} \
+                 WHERE id = {tier_id} AND reserved_count >= {quantity}"
+            )
+            .update()
+            .await?;
+
+            if let Some(pid) = order.promo_code_id {
+                db::query!(
+                    "UPDATE promo_codes SET used_count = used_count - 1, updated_at = {now} \
+                     WHERE id = {pid} AND used_count > 0"
+                )
+                .update()
+                .await?;
+            }
+
+            Ok(RejectionOutcome {
+                user_id: order.user_id,
+                tier_id,
+                order_code: order.order_code,
+                event_title,
+                note: clean_note,
+            })
+        }
+    })
+    .await?;
+
+    dispatch_waitlist_notifications(vec![(event_id, outcome.tier_id)]).await;
+    dispatch_tier_quota_updates([(event_id, outcome.tier_id)]).await;
+
+    if let Ok(Some(buyer)) = User::find(outcome.user_id).await {
+        let note_line = outcome
+            .note
+            .as_deref()
+            .map(|n| format!("\n\nCatatan panitia:\n{n}"))
+            .unwrap_or_default();
+        let _ = mail::to(&buyer)
+            .send(build_branded_message(
+                format!("[Nesavent] Pendaftaran Ditolak - {}", outcome.event_title),
+                format!("Pendaftaran Tidak Disetujui: {}", outcome.event_title),
+                format!(
+                    "Halo {},\n\n\
+                    Mohon maaf, pengajuan pendaftaran {} untuk acara {} belum dapat disetujui oleh panitia.{note_line}",
+                    buyer.name, outcome.order_code, outcome.event_title
+                ),
+                None,
+            ))
+            .await;
+    }
+
+    Order::find_or_fail(order_id).await.map_err(OrderError::from)
+}
+
 #[derive(Clone, Debug)]
 pub struct WebhookSettlementParams {
     pub provider: &'static str,
@@ -1056,6 +1440,7 @@ pub async fn settle_order_from_webhook(
                     quantity: i64,
                     total_idr: i64,
                     status: String,
+                    approval_status: String,
                     promo_code_id: Option<i64>,
                     attendees_json: String,
                 }
@@ -1068,6 +1453,7 @@ pub async fn settle_order_from_webhook(
                         "quantity",
                         "total_idr",
                         "status",
+                        "approval_status",
                         "promo_code_id",
                         "attendees_json",
                     ])
@@ -1113,6 +1499,16 @@ pub async fn settle_order_from_webhook(
                         WebhookSettlementOutcome::Rejected {
                             order_code,
                             reason: "order_cancelled",
+                        },
+                        None,
+                    ));
+                }
+
+                if order.approval_status != OrderApprovalStatus::Approved.as_str() {
+                    return Ok((
+                        WebhookSettlementOutcome::Rejected {
+                            order_code,
+                            reason: "order_pending_approval",
                         },
                         None,
                     ));

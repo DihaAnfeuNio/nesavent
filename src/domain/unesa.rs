@@ -328,6 +328,21 @@ impl_domain_enum!(RefundStatus {
     Rejected => ("rejected", "Ditolak"),
 });
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderApprovalStatus {
+    #[default]
+    Approved,
+    PendingApproval,
+    Rejected,
+}
+
+impl_domain_enum!(OrderApprovalStatus {
+    Approved => ("approved", "Disetujui"),
+    PendingApproval => ("pending_approval", "Menunggu Persetujuan Panitia"),
+    Rejected => ("rejected", "Ditolak Panitia"),
+});
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct SelectOption {
     pub value: &'static str,

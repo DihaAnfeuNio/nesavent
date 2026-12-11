@@ -2,7 +2,7 @@ name: CI
 
 on:
     push:
-        branches: [main, master, 0.x]
+        branches: [main, master, 0.x, 'feat/**']
     pull_request:
 
 permissions:
@@ -43,6 +43,43 @@ jobs:
             - name: Test
               run: cargo test
 
+    rust-postgres:
+        name: Rust (PostgreSQL)
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:17-alpine
+                env:
+                    POSTGRES_USER: nesavent
+                    POSTGRES_PASSWORD: nesavent
+                    POSTGRES_DB: nesavent_test
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd="pg_isready -U nesavent -d nesavent_test"
+                    --health-interval=5s
+                    --health-timeout=5s
+                    --health-retries=10
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            DB_CONNECTION: postgres
+            DATABASE_URL: postgres://nesavent:nesavent@127.0.0.1:5432/nesavent_test
+        steps:
+            - uses: actions/checkout@v7
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: clippy
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  cache-on-failure: true
+                  key: postgres
+            - name: Lint (PostgreSQL)
+              run: cargo clippy --all-targets --no-default-features --features postgres -- -D warnings
+            - name: Test (PostgreSQL)
+              run: cargo test --no-default-features --features postgres
+
     frontend:
         name: Frontend
         runs-on: ubuntu-latest
@@ -65,5 +102,5 @@ jobs:
             - name: Lint and format
               run: pnpm check
 
-            - name: Build assets
-              run: pnpm build
+            - name: Build assets (CSR + SSR)
+              run: pnpm build:ssr

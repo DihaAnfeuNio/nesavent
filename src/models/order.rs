@@ -4,7 +4,7 @@ use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, mod
 use laravel::time::{Dates, Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::unesa::{OrderStatus, PaymentMethod};
+use crate::domain::unesa::{OrderApprovalStatus, OrderStatus, PaymentMethod};
 use crate::models::{Event, PromoCode, Ticket, TicketTier, User};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +30,11 @@ pub struct Order {
     pub total_idr: i64,
     #[default]
     pub status: OrderStatus,
+    #[default]
+    pub approval_status: OrderApprovalStatus,
+    pub approval_note: Option<String>,
+    pub approved_by_user_id: Option<i64>,
+    pub approved_at: Option<Timestamp>,
     pub payment_method: PaymentMethod,
     pub payment_reference: Option<String>,
     pub payment_url: Option<String>,

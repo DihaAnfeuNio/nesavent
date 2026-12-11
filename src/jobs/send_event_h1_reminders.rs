@@ -2,13 +2,14 @@ use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 
 use laravel::db;
-use laravel::mail::{self, Message};
+use laravel::mail;
 use laravel::queue::{Queueable, job};
 use laravel::time::{Dates, Timestamp, ToSpan};
 
 use crate::domain::unesa::{EventStatus, OrganizerStatus, TicketStatus};
 use crate::models::{Event, Ticket, User};
 use crate::services::db_tx::with_write_tx;
+use crate::services::mail_template::build_branded_message;
 
 #[derive(Clone, Default, Queueable)]
 pub struct SendEventH1Reminders;
@@ -29,7 +30,10 @@ fn format_wib(ts: Timestamp) -> String {
 /// atomically marks `reminder_sent_at` on eligible `valid` tickets, and sends H-1 reminder emails.
 pub async fn send_event_h1_reminders() -> laravel::Result<usize> {
     send_event_h1_reminders_with(|user, subject, body| async move {
-        mail::to(&user).send(Message::new().subject(subject).text(body)).await?;
+        let heading = subject.trim_start_matches("[Nesavent] ").to_string();
+        mail::to(&user)
+            .send(build_branded_message(subject, heading, body, None))
+            .await?;
         Ok(())
     })
     .await

@@ -4,7 +4,7 @@ use laravel::db::{self, col};
 use laravel::time::Timestamp;
 
 use crate::domain::unesa::{EventStatus, TicketStatus};
-use crate::models::{Certificate, Event, Organizer, Ticket};
+use crate::models::{Certificate, Event, EventFeedback, Organizer, Ticket};
 use crate::services::db_tx::with_write_tx;
 use crate::services::event_lifecycle::parse_jpeg_info;
 
@@ -52,6 +52,18 @@ pub async fn issue_or_fetch_certificate(ticket: &Ticket, event: &Event) -> Resul
         return Err(CertificateError::Unprocessable(
             "E-sertifikat hanya dapat diunduh untuk tiket aktif yang sudah melakukan check-in.".to_string(),
         ));
+    }
+
+    if event.require_feedback_for_certificate {
+        let has_feedback = EventFeedback::query()
+            .filter(EventFeedback::ticket_id.eq(ticket.id))
+            .exists()
+            .await?;
+        if !has_feedback {
+            return Err(CertificateError::Unprocessable(
+                "Isi ulasan acara terlebih dahulu di halaman Tiket Saya untuk mengunduh e-sertifikat.".to_string(),
+            ));
+        }
     }
 
     let ticket_id = ticket.id;

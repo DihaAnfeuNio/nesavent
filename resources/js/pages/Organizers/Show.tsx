@@ -1,21 +1,24 @@
-import { Link } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
     CalendarCheck2,
     CalendarClock,
     CalendarSearch,
+    Check,
     Mail,
     MapPin,
+    UserPlus,
+    Users,
 } from '@/components/icons';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { buttonVariants } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EventCard } from '@/components/unesa/EventCard';
 import { AppLayout } from '@/layouts/AppLayout';
 import { CAMPUS_LABELS, FACULTY_LABELS, ORG_TYPE_LABELS, posterUrl } from '@/lib/format';
-import type { PublicEventCard, PublicOrganizerProfile } from '@/types/nesavent';
+import type { PublicEventCard, PublicOrganizerProfile, SharedPageProps } from '@/types/nesavent';
 
 function getOrganizerMonogram(name: string): string {
     const words = name
@@ -30,15 +33,28 @@ function getOrganizerMonogram(name: string): string {
 export default function Show({
     organizer,
     is_suspended,
+    follower_count = 0,
+    is_following = false,
     upcoming_events,
     past_events,
 }: {
     organizer: PublicOrganizerProfile;
     is_suspended: boolean;
+    follower_count?: number;
+    is_following?: boolean;
     upcoming_events: PublicEventCard[];
     past_events: PublicEventCard[];
 }) {
+    const authUser = usePage<SharedPageProps>().props.auth?.user ?? null;
     const totalVisible = upcoming_events.length + past_events.length;
+
+    const handleToggleFollow = () => {
+        if (!authUser) {
+            router.visit('/login');
+            return;
+        }
+        router.post(`/organizers/${organizer.slug}/follow`, {}, { preserveScroll: true });
+    };
 
     return (
         <AppLayout title={`${organizer.name} · Profil Penyelenggara`}>
@@ -137,9 +153,28 @@ export default function Show({
                                         )}
                                     </div>
 
-                                    <h1 className="mt-2.5 text-2xl leading-tight font-extrabold tracking-tight text-foreground sm:text-3xl">
-                                        {organizer.name}
-                                    </h1>
+                                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3">
+                                        <h1 className="text-2xl leading-tight font-extrabold tracking-tight text-foreground sm:text-3xl">
+                                            {organizer.name}
+                                        </h1>
+                                        {!is_suspended && (
+                                            <Button
+                                                type="button"
+                                                variant={is_following ? 'outline' : 'gold'}
+                                                size="sm"
+                                                aria-pressed={is_following}
+                                                onClick={handleToggleFollow}
+                                                className="min-h-10 gap-1.5 px-3.5"
+                                            >
+                                                {is_following ? (
+                                                    <Check data-icon="inline-start" aria-hidden="true" />
+                                                ) : (
+                                                    <UserPlus data-icon="inline-start" aria-hidden="true" />
+                                                )}
+                                                {is_following ? 'Mengikuti' : 'Ikuti Penyelenggara'}
+                                            </Button>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
                         </CardHeader>
@@ -169,9 +204,16 @@ export default function Show({
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-3 border-t border-border pt-4">
+                            <div className="grid grid-cols-3 gap-2.5 border-t border-border pt-4">
                                 <div className="rounded-lg bg-muted/50 p-3">
-                                    <p className="text-xs font-medium text-muted-foreground">Agenda Mendatang</p>
+                                    <p className="text-xs font-medium text-muted-foreground">Pengikut</p>
+                                    <p className="mt-0.5 flex items-center gap-1 text-xl font-extrabold text-unesa-navy tabular-nums">
+                                        <Users className="size-4 text-primary" aria-hidden="true" />
+                                        {follower_count}
+                                    </p>
+                                </div>
+                                <div className="rounded-lg bg-muted/50 p-3">
+                                    <p className="text-xs font-medium text-muted-foreground">Mendatang</p>
                                     <p className="mt-0.5 text-xl font-extrabold text-unesa-navy tabular-nums">
                                         {upcoming_events.length}
                                     </p>

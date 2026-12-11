@@ -10,13 +10,14 @@ use laravel::validation::ValidRequest;
 use serde::Serialize;
 
 use crate::domain::unesa::{
-    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrderStatus, OrganizerMemberRole,
-    OrganizerStatus, RefundStatus, TicketStatus, unesa_reference_options,
+    AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrderApprovalStatus, OrderStatus,
+    OrganizerMemberRole, OrganizerStatus, RefundStatus, TicketStatus, unesa_reference_options,
 };
+use crate::http::handlers::organizer_approvals::PendingApprovalOrderProp;
 use crate::http::handlers::organizer_finance::{EventPayoutSummaryProp, compute_event_payout_summary};
-use crate::jobs::SendEventAnnouncement;
+use crate::jobs::{NotifyOrganizerFollowers, SendEventAnnouncement};
 use crate::models::{
-    Event, EventAnnouncement, Order, Organizer, PayoutRequest, RefundRequest, Ticket, TicketTier, User,
+    Event, EventAnnouncement, EventFeedback, Order, Organizer, PayoutRequest, RefundRequest, Ticket, TicketTier, User,
     parse_and_validate_custom_fields,
 };
 use crate::policies::{
@@ -30,7 +31,7 @@ use crate::services::event_lifecycle::{
     poster_content_type, transition_event_status, update_ticket_tier, validate_and_store_certificate_bg,
     validate_and_store_poster,
 };
-use crate::services::exports::build_attendees_csv;
+use crate::services::exports::{build_attendees_csv, build_feedbacks_csv};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -80,6 +81,14 @@ pub struct EventUpsertInput {
     #[serde(default)]
     pub remove_certificate_bg: bool,
     pub custom_fields_json: Option<String>,
+    #[validate(max_length(500).message("Tautan akses peserta maksimal 500 karakter."))]
+    pub attendee_access_url: Option<String>,
+    #[validate(max_length(120).message("Label tautan peserta maksimal 120 karakter."))]
+    pub attendee_access_label: Option<String>,
+    #[serde(default)]
+    pub require_feedback_for_certificate: bool,
+    #[serde(default)]
+    pub requires_approval: bool,
 }
 
 #[laravel::input]
@@ -325,6 +334,18 @@ fn normalize_optional_text(raw: Option<String>) -> Option<String> {
     raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+fn normalize_and_validate_access_url(raw: Option<String>) -> laravel::Result<Option<String>> {
+    let Some(clean) = normalize_optional_text(raw) else {
+        return Ok(None);
+    };
+    if !(clean.starts_with("https://") || clean.starts_with("http://")) || clean.chars().any(char::is_whitespace) {
+        laravel::validation::invalid!(
+            attendee_access_url => "Tautan akses peserta harus dimulai dengan http:// atau https:// tanpa spasi."
+        );
+    }
+    Ok(Some(clean))
+}
+
 fn validate_event_schedule(start_at: Timestamp, end_at: Timestamp) -> laravel::Result<()> {
     if end_at <= start_at {
         laravel::validation::invalid!(end_at => "Waktu selesai harus setelah waktu mulai acara.");
@@ -431,6 +452,8 @@ pub async fn store(
 
     let slug = generate_unique_event_slug(&form.title, None).await?;
     let certificate_title_override = normalize_optional_text(form.certificate_title_override);
+    let attendee_access_url = normalize_and_validate_access_url(form.attendee_access_url)?;
+    let attendee_access_label = normalize_optional_text(form.attendee_access_label);
 
     let event = create!(Event {
         organizer_id: organizer.id,
@@ -451,6 +474,10 @@ pub async fn store(
         certificate_title_override,
         certificate_bg_path,
         custom_fields_json,
+        attendee_access_url,
+        attendee_access_label,
+        require_feedback_for_certificate: form.require_feedback_for_certificate,
+        requires_approval: form.requires_approval,
     })
     .await?;
 
@@ -569,6 +596,23 @@ pub struct RefundRequestRowProp {
     pub reviewed_at: Option<Timestamp>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct OrganizerFeedbackRowProp {
+    pub id: i64,
+    pub attendee_name: String,
+    pub ticket_code: String,
+    pub rating: i64,
+    pub comment: Option<String>,
+    pub created_at: Timestamp,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct EventFeedbackSummaryProp {
+    pub total_count: usize,
+    pub average_rating: f64,
+    pub items: Vec<OrganizerFeedbackRowProp>,
+}
+
 /// Displays an organizer's event management detail page (`/organizer/events/{event}`).
 pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) -> laravel::Result<Page> {
     let organizer = Organizer::find_or_fail(event.organizer_id).await?;
@@ -642,6 +686,65 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) ->
     let analytics = compute_event_analytics(&event);
     let is_suspended = organizer.status == OrganizerStatus::Suspended;
 
+    let raw_pending_approvals = Order::query()
+        .with(Order::user)
+        .filter(
+            Order::event_id.eq(event.id)
+                & Order::status.eq(OrderStatus::Pending)
+                & Order::approval_status.eq(OrderApprovalStatus::PendingApproval),
+        )
+        .order_by(Order::id.asc())
+        .get()
+        .await?;
+    let pending_approval_orders: Vec<PendingApprovalOrderProp> = raw_pending_approvals
+        .into_iter()
+        .map(|ord| {
+            let attendees = ord.attendees().unwrap_or_default();
+            PendingApprovalOrderProp {
+                id: ord.id,
+                order_code: ord.order_code,
+                buyer_name: ord.user.name.clone(),
+                buyer_email: ord.user.email.clone(),
+                tier_name: tier_names.get(&ord.ticket_tier_id).cloned().unwrap_or_default(),
+                quantity: ord.quantity,
+                total_idr: ord.total_idr,
+                attendees,
+                created_at: ord.created_at,
+            }
+        })
+        .collect();
+
+    let raw_feedbacks = EventFeedback::query()
+        .with(EventFeedback::ticket)
+        .filter(EventFeedback::event_id.eq(event.id))
+        .order_by(EventFeedback::id.desc())
+        .get()
+        .await?;
+    let total_feedback_count = raw_feedbacks.len();
+    let rating_sum: i64 = raw_feedbacks.iter().map(|f| f.rating).sum();
+    let average_rating = if total_feedback_count > 0 {
+        ((rating_sum as f64 / total_feedback_count as f64) * 10.0).round() / 10.0
+    } else {
+        0.0
+    };
+    let feedback_items: Vec<OrganizerFeedbackRowProp> = raw_feedbacks
+        .into_iter()
+        .take(50)
+        .map(|fb| OrganizerFeedbackRowProp {
+            id: fb.id,
+            attendee_name: fb.ticket.attendee_name.clone(),
+            ticket_code: fb.ticket.ticket_code.clone(),
+            rating: fb.rating,
+            comment: fb.comment,
+            created_at: fb.created_at,
+        })
+        .collect();
+    let feedback_summary = EventFeedbackSummaryProp {
+        total_count: total_feedback_count,
+        average_rating,
+        items: feedback_items,
+    };
+
     Ok(inertia::render(
         "Organizer/Events/Show",
         props! {
@@ -655,6 +758,8 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) ->
             payout_requests,
             payout_summary,
             refund_requests,
+            pending_approval_orders,
+            feedback_summary,
             options => unesa_reference_options(),
         },
     ))
@@ -728,6 +833,8 @@ pub async fn update_event(
     };
 
     let certificate_title_override = normalize_optional_text(form.certificate_title_override);
+    let attendee_access_url = normalize_and_validate_access_url(form.attendee_access_url)?;
+    let attendee_access_label = normalize_optional_text(form.attendee_access_label);
 
     update!(event {
         title: form.title,
@@ -745,6 +852,10 @@ pub async fn update_event(
         certificate_title_override,
         certificate_bg_path: next_cert_bg,
         custom_fields_json,
+        attendee_access_url,
+        attendee_access_label,
+        require_feedback_for_certificate: form.require_feedback_for_certificate,
+        requires_approval: form.requires_approval,
     })
     .await?;
 
@@ -785,8 +896,22 @@ pub async fn update_status(
         ip: Some(request.ip().to_string()),
     };
 
+    let was_draft = event.status == EventStatus::Draft;
+
     if let Err(err) = transition_event_status(event.id, form.status, Some(&audit_ctx)).await {
         handle_lifecycle_err(err)?;
+    }
+
+    if was_draft
+        && form.status == EventStatus::Published
+        && let Err(err) = (NotifyOrganizerFollowers {
+            organizer_id: event.organizer_id,
+            event_id: event.id,
+        })
+        .dispatch()
+        .await
+    {
+        laravel::report(err);
     }
 
     let message = match form.status {
@@ -936,6 +1061,43 @@ pub async fn export_attendees(
             (
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"peserta-{filename}.csv\""),
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+        csv,
+    )
+        .into_response())
+}
+
+/// Streams UTF-8 BOM CSV of participant feedback and ratings (`GET /organizer/events/{event}/feedbacks/export`).
+pub async fn export_feedbacks(Authenticated(user): Authenticated<User>, mut event: Event) -> laravel::Result<Response> {
+    event.load(Event::organizer).await?;
+    let org: &Organizer = &event.organizer;
+    let role = resolve_user_role_for_organizer(user.id, org).await?;
+    laravel::abort_unless(
+        role.is_some_and(|r| can_export_organizer_attendees_with_role(r, org, &event)),
+        403,
+    )?;
+
+    let csv = build_feedbacks_csv(event.id).await?;
+    let safe_slug: String = event
+        .slug
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let filename = if safe_slug.is_empty() {
+        "event".to_string()
+    } else {
+        safe_slug
+    };
+
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"ulasan-{filename}.csv\""),
             ),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
         ],

@@ -1,6 +1,6 @@
 use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
-use laravel::mail::{self, Message};
+use laravel::mail;
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -13,6 +13,7 @@ use crate::models::{AuditLog, Event, Order, Organizer, PayoutRequest, User};
 use crate::policies::AdminPolicy;
 use crate::services::audit;
 use crate::services::db_tx::with_write_tx;
+use crate::services::mail_template::build_branded_message;
 
 #[laravel::input]
 #[validate(authorize(AdminPolicy::access))]
@@ -642,21 +643,22 @@ pub async fn mark_payout_paid(
         Ok(()) => {
             if let Ok(Some(owner)) = User::find(payout.organizer.user_id).await {
                 let _ = mail::to(&owner)
-                    .send(
-                        Message::new()
-                            .subject(format!("[Nesavent] Dana Pencairan Sudah Ditransfer - {}", payout.event.title))
-                            .text(format!(
-                                "Halo {},\n\n\
-                                Pencairan dana event {} sebesar Rp {} ke rekening {} ({}) sudah ditransfer dengan nomor referensi: {}.\n\n\
-                                Terima kasih.",
-                                owner.name,
-                                payout.event.title,
-                                payout.net_amount_idr,
-                                payout.bank_name,
-                                payout.account_number,
-                                transfer_ref
-                            )),
-                    )
+                    .send(build_branded_message(
+                        format!("[Nesavent] Dana Pencairan Sudah Ditransfer - {}", payout.event.title),
+                        format!("Dana Pencairan Ditransfer: {}", payout.event.title),
+                        format!(
+                            "Halo {},\n\n\
+                            Pencairan dana event {} sebesar Rp {} ke rekening {} ({}) sudah ditransfer dengan nomor referensi: {}.\n\n\
+                            Terima kasih.",
+                            owner.name,
+                            payout.event.title,
+                            payout.net_amount_idr,
+                            payout.bank_name,
+                            payout.account_number,
+                            transfer_ref
+                        ),
+                        None,
+                    ))
                     .await;
             }
             inertia::flash("toast", "Pencairan dana ditandai sudah ditransfer.")?;
@@ -737,19 +739,17 @@ pub async fn reject_payout(
         Ok(()) => {
             if let Ok(Some(owner)) = User::find(payout.organizer.user_id).await {
                 let _ = mail::to(&owner)
-                    .send(
-                        Message::new()
-                            .subject(format!(
-                                "[Nesavent] Pengajuan Pencairan Ditolak - {}",
-                                payout.event.title
-                            ))
-                            .text(format!(
-                                "Halo {},\n\n\
-                                Pengajuan pencairan dana event {} ditolak oleh admin dengan catatan:\n{}\n\n\
-                                Anda dapat mengajukan ulang setelah memperbaiki rincian rekening atau nominal.",
-                                owner.name, payout.event.title, admin_note
-                            )),
-                    )
+                    .send(build_branded_message(
+                        format!("[Nesavent] Pengajuan Pencairan Ditolak - {}", payout.event.title),
+                        format!("Pengajuan Pencairan Ditolak: {}", payout.event.title),
+                        format!(
+                            "Halo {},\n\n\
+                            Pengajuan pencairan dana event {} ditolak oleh admin dengan catatan:\n{}\n\n\
+                            Anda dapat mengajukan ulang setelah memperbaiki rincian rekening atau nominal.",
+                            owner.name, payout.event.title, admin_note
+                        ),
+                        None,
+                    ))
                     .await;
             }
             inertia::flash("toast", "Pengajuan pencairan dana ditolak.")?;

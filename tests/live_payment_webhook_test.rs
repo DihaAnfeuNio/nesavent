@@ -907,3 +907,119 @@ async fn concurrent_webhook_replay_and_expiry_race_never_corrupt_counts_or_overs
         })
         .await
 }
+
+#[laravel::test(app = duitku_app)]
+async fn duitku_verify_payment_fallback_checks_transaction_status_and_settles_order(
+    app: Application,
+) -> laravel::Result<()> {
+    let provider = DuitkuProvider::new(
+        Some("DS0001".into()),
+        Some("duitku-sandbox-api-key-999".into()),
+        false,
+        None,
+    );
+    let expected_sig = hex::encode(Md5::digest(b"DS0001NSV-ORD-TEST1duitku-sandbox-api-key-999"));
+    assert_eq!(
+        provider.sign_transaction_status("NSV-ORD-TEST1").as_deref(),
+        Some(expected_sig.as_str())
+    );
+
+    let (_org, event, tier) = seed_paid_tier_event().await?;
+    let buyer = User::factory().unesa_student().create().await?;
+
+    // 1. Checkout creates Duitku invoice
+    {
+        let _http = client::fake().with(
+            "https://api-sandbox.duitku.com/api/merchant/createInvoice",
+            client::response().json(json!({
+                "merchantCode": "DS0001",
+                "reference": "DTK-VERIFY-001",
+                "paymentUrl": "https://sandbox.duitku.com/topup/topupdirectv2.aspx?ref=DTK-VERIFY-001",
+                "statusCode": "00",
+                "statusMessage": "SUCCESS"
+            })),
+        );
+
+        app.post(format!("/events/{}/checkout", event.slug))
+            .acting_as(&buyer)
+            .json(json!({
+                "ticket_tier_id": tier.id,
+                "quantity": 1,
+                "attendees": [{ "name": "Diha Verify", "nim": "24051204009" }]
+            }))
+            .await
+            .assert_redirect();
+    }
+
+    let order = Order::query()
+        .filter(Order::user_id.eq(buyer.id))
+        .first()
+        .await?
+        .expect("Duitku order exists");
+    let expected_status_sig = provider
+        .sign_transaction_status(&order.order_code)
+        .expect("signature generated");
+
+    // 2. While Duitku still returns statusCode "01" (Pending), verify keeps order Pending
+    {
+        let http = client::fake().with(
+            "https://sandbox.duitku.com/webapi/api/merchant/transactionStatus",
+            client::response().json(json!({
+                "merchantOrderId": order.order_code,
+                "reference": "DTK-VERIFY-001",
+                "amount": "25000",
+                "statusCode": "01",
+                "statusMessage": "PENDING"
+            })),
+        );
+
+        app.post(format!("/orders/{}/pay/verify", order.order_code))
+            .acting_as(&buyer)
+            .await
+            .assert_redirect_to(format!("/orders/{}/pay", order.order_code));
+
+        http.assert_sent(|req| {
+            req.method() == Method::POST
+                && req.url() == "https://sandbox.duitku.com/webapi/api/merchant/transactionStatus"
+                && req.data()["merchantCode"] == "DS0001"
+                && req.data()["merchantOrderId"] == order.order_code
+                && req.data()["signature"] == expected_status_sig
+        });
+    }
+    assert_eq!(Order::find_or_fail(order.id).await?.status, OrderStatus::Pending);
+
+    // 3. When Duitku returns statusCode "00" (Paid), verify settles order and issues e-ticket
+    {
+        let mail = mail::fake();
+        let _http = client::fake().with(
+            "https://sandbox.duitku.com/webapi/api/merchant/transactionStatus",
+            client::response().json(json!({
+                "merchantOrderId": order.order_code,
+                "reference": "DTK-VERIFY-001",
+                "amount": "25000",
+                "statusCode": "00",
+                "statusMessage": "SUCCESS"
+            })),
+        );
+
+        app.post(format!("/orders/{}/pay/verify", order.order_code))
+            .acting_as(&buyer)
+            .await
+            .assert_redirect_to("/tickets");
+
+        mail.assert_sent_times::<Message>(1);
+    }
+
+    let paid = Order::find_or_fail(order.id).await?;
+    assert_eq!(paid.status, OrderStatus::Paid);
+    assert_eq!(Ticket::query().filter(Ticket::order_id.eq(order.id)).count().await?, 1);
+
+    // 4. Calling verify again on an already-paid order is idempotent
+    app.post(format!("/orders/{}/pay/verify", order.order_code))
+        .acting_as(&buyer)
+        .await
+        .assert_redirect_to("/tickets");
+    assert_eq!(Ticket::query().filter(Ticket::order_id.eq(order.id)).count().await?, 1);
+
+    Ok(())
+}

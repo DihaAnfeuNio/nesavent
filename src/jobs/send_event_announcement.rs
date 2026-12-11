@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
-use laravel::mail::{self, Message};
+use laravel::mail;
 use laravel::model::update;
 use laravel::queue::{Queueable, job};
 
 use crate::domain::unesa::TicketStatus;
 use crate::models::{Event, EventAnnouncement, Ticket, User};
+use crate::services::mail_template::build_branded_message;
 
 #[derive(Clone, Queueable)]
 pub struct SendEventAnnouncement {
@@ -55,8 +56,9 @@ pub async fn dispatch_event_announcement(announcement_id: i64) -> laravel::Resul
             Terima kasih telah mendaftar melalui Nesavent.",
             recipient.name, event.title, announcement.body
         );
+        let heading = format!("Pengumuman Panitia: {}", event.title);
         mail::to(&recipient)
-            .send(Message::new().subject(subject.clone()).text(body))
+            .send(build_branded_message(subject.clone(), heading, body, None))
             .await?;
         delivered += 1;
     }

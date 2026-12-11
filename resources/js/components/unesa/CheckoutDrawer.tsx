@@ -36,6 +36,7 @@ export function CheckoutDrawer({
     userUnesaEligible,
     waitlistedTierIds = [],
     customFields = [],
+    requiresApproval = false,
     serverNowTs,
 }: {
     eventSlug: string;
@@ -45,6 +46,7 @@ export function CheckoutDrawer({
     userUnesaEligible: boolean;
     waitlistedTierIds?: number[];
     customFields?: CustomRegistrationField[];
+    requiresApproval?: boolean;
     serverNowTs?: number;
 }) {
     const page = usePage<SharedPageProps>();
@@ -568,6 +570,12 @@ export function CheckoutDrawer({
                                             akan dihitung pada tagihan akhir.
                                         </p>
                                     )}
+                                    {requiresApproval && (
+                                        <p className="text-xs text-amber-200">
+                                            Pendaftaran memerlukan persetujuan panitia terlebih dahulu sebelum tiket
+                                            diterbitkan atau pembayaran dibuka.
+                                        </p>
+                                    )}
                                     <Button
                                         type="submit"
                                         variant="gold"
@@ -578,9 +586,11 @@ export function CheckoutDrawer({
                                         <CheckCircle2 data-icon="inline-start" aria-hidden="true" />
                                         {submitting
                                             ? 'Memproses Pesanan...'
-                                            : selectedTier.price_idr === 0
-                                              ? 'Klaim E-Tiket Gratis'
-                                              : 'Lanjut ke Pembayaran QRIS'}
+                                            : requiresApproval
+                                              ? 'Ajukan Pendaftaran'
+                                              : selectedTier.price_idr === 0
+                                                ? 'Klaim E-Tiket Gratis'
+                                                : 'Lanjut ke Pembayaran QRIS'}
                                     </Button>
                                 </div>
                             </>

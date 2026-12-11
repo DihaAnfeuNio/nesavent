@@ -2,13 +2,13 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use laravel::head::{self, Head, OgType};
-use laravel::http::Query;
+use laravel::http::{Query, Request};
 use laravel::inertia::{self, Page, props};
 use serde::Serialize;
 
 use crate::domain::unesa::{CampusLocation, EventStatus, Faculty, OrgType, OrganizerStatus, unesa_reference_options};
 use crate::http::handlers::events::{PublicEventCard, to_public_event_card, trimmed_meta_description};
-use crate::models::{Event, Organizer};
+use crate::models::{Event, Organizer, OrganizerFollower, User};
 
 /// Query-string filters for the public organizer directory (`GET /organizers`).
 #[derive(Clone, Debug, Default, Serialize)]
@@ -157,10 +157,24 @@ impl From<&Organizer> for PublicOrganizerProfile {
 }
 
 /// Renders the public organizer profile page (`GET /organizers/{organizer:slug}`).
-pub async fn show(organizer: Organizer) -> laravel::Result<Page> {
+pub async fn show(organizer: Organizer, request: Request) -> laravel::Result<Page> {
     if !matches!(organizer.status, OrganizerStatus::Approved | OrganizerStatus::Suspended) {
         return Err(laravel::abort(404));
     }
+
+    let viewer = request.user::<User>().await?;
+    let follower_count = OrganizerFollower::query()
+        .filter(OrganizerFollower::organizer_id.eq(organizer.id))
+        .count()
+        .await?;
+    let is_following = if let Some(ref auth_user) = viewer {
+        OrganizerFollower::query()
+            .filter(OrganizerFollower::organizer_id.eq(organizer.id) & OrganizerFollower::user_id.eq(auth_user.id))
+            .exists()
+            .await?
+    } else {
+        false
+    };
 
     let now = laravel::now().timestamp();
     let visible_events = Event::query()
@@ -204,6 +218,8 @@ pub async fn show(organizer: Organizer) -> laravel::Result<Page> {
         props! {
             organizer => profile,
             is_suspended,
+            follower_count,
+            is_following,
             upcoming_events,
             past_events,
         },

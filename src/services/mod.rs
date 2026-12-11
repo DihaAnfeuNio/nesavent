@@ -4,6 +4,7 @@ pub mod checkin;
 pub mod db_tx;
 pub mod event_lifecycle;
 pub mod exports;
+pub mod mail_template;
 pub mod ordering;
 pub mod payment;
 pub mod receipts;

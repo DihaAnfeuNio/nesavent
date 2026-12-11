@@ -257,6 +257,9 @@ export default function Show({
                                             {CATEGORY_LABELS[event.category] ?? event.category}
                                         </Badge>
                                     </Link>
+                                    {event.requires_approval && (
+                                        <Badge variant="warning">Perlu Persetujuan Panitia</Badge>
+                                    )}
                                 </div>
                                 <h1 className="text-2xl leading-tight font-extrabold tracking-tight text-foreground sm:text-3xl">
                                     {event.title}
@@ -351,6 +354,7 @@ export default function Show({
                             userUnesaEligible={user_unesa_eligible}
                             waitlistedTierIds={waitlisted_tier_ids}
                             customFields={event.custom_fields ?? []}
+                            requiresApproval={Boolean(event.requires_approval)}
                             serverNowTs={server_now_ts}
                         />
                     </div>

@@ -3,19 +3,20 @@ use std::collections::HashMap;
 use laravel::db::{self, col};
 use laravel::http::{Response, StatusCode, header};
 use laravel::inertia::{self, Page, props};
-use laravel::mail::{self, Message};
+use laravel::mail;
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::domain::unesa::{
-    AudienceType, CampusLocation, EventStatus, Faculty, OrderStatus, PaymentMethod, RefundStatus, TicketStatus,
-    is_valid_nim,
+    AudienceType, CampusLocation, EventStatus, Faculty, OrderApprovalStatus, OrderStatus, PaymentMethod, RefundStatus,
+    TicketStatus, is_valid_nim,
 };
-use crate::models::{Event, Order, Organizer, RefundRequest, Ticket, TicketTier, User};
+use crate::models::{Event, EventFeedback, Order, Organizer, RefundRequest, Ticket, TicketTier, User};
 use crate::services::audit;
 use crate::services::db_tx::with_write_tx;
+use crate::services::mail_template::build_branded_message;
 use crate::services::ordering::release_all_expired_orders;
 use crate::services::receipts::render_order_receipt_pdf;
 use crate::services::ticket_crypto::{app_signing_key, sign_qr_payload};
@@ -32,6 +33,9 @@ pub struct MyTicketEventSummary {
     pub end_at: Timestamp,
     pub status: EventStatus,
     pub certificate_enabled: bool,
+    pub require_feedback_for_certificate: bool,
+    pub attendee_access_url: Option<String>,
+    pub attendee_access_label: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -51,6 +55,9 @@ pub struct MyTicketItemProp {
     pub certificate_eligible: bool,
     pub certificate_code: Option<String>,
     pub certificate_download_url: Option<String>,
+    pub has_feedback: bool,
+    pub feedback_rating: Option<i64>,
+    pub feedback_comment: Option<String>,
     pub can_edit_attendee: bool,
     pub can_transfer: bool,
     pub event: MyTicketEventSummary,
@@ -62,6 +69,8 @@ pub struct PendingOrderSummaryProp {
     pub order_code: String,
     pub quantity: i64,
     pub total_idr: i64,
+    pub approval_status: OrderApprovalStatus,
+    pub approval_note: Option<String>,
     pub expires_at: Timestamp,
     pub event_title: String,
     pub event_slug: String,
@@ -80,6 +89,8 @@ pub struct OrderHistoryItemProp {
     pub discount_idr: i64,
     pub total_idr: i64,
     pub status: OrderStatus,
+    pub approval_status: OrderApprovalStatus,
+    pub approval_note: Option<String>,
     pub payment_method: PaymentMethod,
     pub paid_at: Option<Timestamp>,
     pub created_at: Timestamp,
@@ -169,6 +180,13 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         .get()
         .await?;
 
+    let feedback_rows = EventFeedback::query()
+        .filter(EventFeedback::user_id.eq(user.id))
+        .get()
+        .await?;
+    let feedback_by_ticket: HashMap<i64, EventFeedback> =
+        feedback_rows.into_iter().map(|fb| (fb.ticket_id, fb)).collect();
+
     let key = app_signing_key();
     let tickets: Vec<MyTicketItemProp> = raw_tickets
         .into_iter()
@@ -176,6 +194,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
             let ev: &Event = &ticket.event;
             let tier: &TicketTier = &ticket.ticket_tier;
             let order: &Order = &ticket.order;
+            let feedback = feedback_by_ticket.get(&ticket.id);
             let qr_payload = sign_qr_payload(&key, ticket.event_id, &ticket.ticket_code);
             let certificate_eligible = ev.certificate_enabled
                 && ev.status != EventStatus::Cancelled
@@ -188,6 +207,20 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
             };
             let certificate_download_url =
                 certificate_eligible.then(|| format!("/tickets/{}/certificate.pdf", ticket.id));
+            let access_granted = ticket.status == TicketStatus::Valid
+                && order.status == OrderStatus::Paid
+                && order.approval_status == OrderApprovalStatus::Approved
+                && ev.status != EventStatus::Cancelled;
+            let attendee_access_url = if access_granted {
+                ev.attendee_access_url.clone()
+            } else {
+                None
+            };
+            let attendee_access_label = if access_granted && attendee_access_url.is_some() {
+                ev.attendee_access_label.clone()
+            } else {
+                None
+            };
             let modifiable = can_modify_ticket(&ticket, ev, now);
 
             MyTicketItemProp {
@@ -206,6 +239,9 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
                 certificate_eligible,
                 certificate_code,
                 certificate_download_url,
+                has_feedback: feedback.is_some(),
+                feedback_rating: feedback.map(|f| f.rating),
+                feedback_comment: feedback.and_then(|f| f.comment.clone()),
                 can_edit_attendee: modifiable,
                 can_transfer: modifiable,
                 event: MyTicketEventSummary {
@@ -219,6 +255,9 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
                     end_at: ev.end_at,
                     status: ev.status,
                     certificate_enabled: ev.certificate_enabled,
+                    require_feedback_for_certificate: ev.require_feedback_for_certificate,
+                    attendee_access_url,
+                    attendee_access_label,
                 },
             }
         })
@@ -245,6 +284,8 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
             order_code: order.order_code.clone(),
             quantity: order.quantity,
             total_idr: order.total_idr,
+            approval_status: order.approval_status,
+            approval_note: order.approval_note.clone(),
             expires_at: order.expires_at,
             event_title: order.event.title.clone(),
             event_slug: order.event.slug.clone(),
@@ -276,6 +317,8 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
                 discount_idr: order.discount_idr,
                 total_idr: order.total_idr,
                 status: order.status,
+                approval_status: order.approval_status,
+                approval_note: order.approval_note,
                 payment_method: order.payment_method,
                 paid_at: order.paid_at,
                 created_at: order.created_at,
@@ -443,28 +486,30 @@ pub async fn transfer(
     match tx_res {
         Ok(()) => {
             let _ = mail::to(&recipient)
-                .send(
-                    Message::new()
-                        .subject(format!("[Nesavent] Anda Menerima E-Tiket - {}", ev.title))
-                        .text(format!(
-                            "Halo {},\n\n\
-                            {} telah mengalihkan e-tiket {} untuk acara {} kepada akun Anda atas nama peserta {}.\n\
-                            Silakan buka halaman Tiket Saya di Nesavent untuk melihat QR Code Anda.",
-                            recipient.name, user.name, ticket.ticket_code, ev.title, attendee_name
-                        )),
-                )
+                .send(build_branded_message(
+                    format!("[Nesavent] Anda Menerima E-Tiket - {}", ev.title),
+                    format!("Anda Menerima E-Tiket: {}", ev.title),
+                    format!(
+                        "Halo {},\n\n\
+                        {} telah mengalihkan e-tiket {} untuk acara {} kepada akun Anda atas nama peserta {}.\n\
+                        Silakan buka halaman Tiket Saya di Nesavent untuk melihat QR Code Anda.",
+                        recipient.name, user.name, ticket.ticket_code, ev.title, attendee_name
+                    ),
+                    None,
+                ))
                 .await;
 
             let _ = mail::to(&user)
-                .send(
-                    Message::new()
-                        .subject(format!("[Nesavent] Konfirmasi Transfer E-Tiket - {}", ev.title))
-                        .text(format!(
-                            "Halo {},\n\n\
-                            E-tiket {} untuk acara {} telah dialihkan ke {} ({}).",
-                            user.name, ticket.ticket_code, ev.title, recipient.name, recipient.email
-                        )),
-                )
+                .send(build_branded_message(
+                    format!("[Nesavent] Konfirmasi Transfer E-Tiket - {}", ev.title),
+                    format!("Transfer E-Tiket Berhasil: {}", ev.title),
+                    format!(
+                        "Halo {},\n\n\
+                        E-tiket {} untuk acara {} telah dialihkan ke {} ({}).",
+                        user.name, ticket.ticket_code, ev.title, recipient.name, recipient.email
+                    ),
+                    None,
+                ))
                 .await;
 
             inertia::flash("toast", format!("E-tiket berhasil dialihkan ke {}.", recipient.email))?;
@@ -597,17 +642,18 @@ pub async fn request_refund(
                 && let Ok(Some(owner)) = User::find(org.user_id).await
             {
                 let _ = mail::to(&owner)
-                    .send(
-                        Message::new()
-                            .subject(format!("[Nesavent] Pengajuan Refund Baru - {}", order.order_code))
-                            .text(format!(
-                                "Halo {},\n\n\
-                                Pembeli {} mengajukan refund sebesar Rp {} untuk pesanan {} pada acara {}.\n\
-                                Alasan: {}\n\n\
-                                Silakan tinjau pengajuan di portal penyelenggara event.",
-                                owner.name, user.name, amount_idr, order.order_code, order.event.title, reason
-                            )),
-                    )
+                    .send(build_branded_message(
+                        format!("[Nesavent] Pengajuan Refund Baru - {}", order.order_code),
+                        format!("Pengajuan Refund Baru: {}", order.order_code),
+                        format!(
+                            "Halo {},\n\n\
+                            Pembeli {} mengajukan refund sebesar Rp {} untuk pesanan {} pada acara {}.\n\
+                            Alasan: {}\n\n\
+                            Silakan tinjau pengajuan di portal penyelenggara event.",
+                            owner.name, user.name, amount_idr, order.order_code, order.event.title, reason
+                        ),
+                        None,
+                    ))
                     .await;
             }
 

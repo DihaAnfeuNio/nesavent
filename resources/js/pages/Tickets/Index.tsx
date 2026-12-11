@@ -103,35 +103,54 @@ export default function Index({
                 )}
 
                 {pending_orders.length > 0 && (
-                    <section aria-label="Pesanan menunggu pembayaran" className="flex flex-col gap-3">
+                    <section aria-label="Pesanan dan pengajuan tertunda" className="flex flex-col gap-3">
                         <h2 className="flex items-center gap-2 text-base font-bold text-foreground">
                             <Clock className="size-4 text-amber-600" aria-hidden="true" />
-                            Menunggu Pembayaran ({pending_orders.length})
+                            Menunggu Pembayaran &amp; Persetujuan ({pending_orders.length})
                         </h2>
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                            {pending_orders.map((order) => (
-                                <Card key={order.id} className="border-amber-300 bg-amber-50/40">
-                                    <CardHeader className="pb-3">
-                                        <CardTitle className="text-base">{order.event_title}</CardTitle>
-                                        <CardDescription>
-                                            {order.tier_name} · {order.quantity} tiket ·{' '}
-                                            <strong className="text-foreground">{formatRupiah(order.total_idr)}</strong>
-                                        </CardDescription>
-                                    </CardHeader>
-                                    <CardContent className="flex flex-wrap items-center justify-between gap-3">
-                                        <span className="text-xs text-muted-foreground">
-                                            Kedaluwarsa: {formatDateTimeId(order.expires_at)}
-                                        </span>
-                                        <Link
-                                            href={`/orders/${order.order_code}/pay`}
-                                            className={buttonVariants({ variant: 'gold', size: 'sm' })}
-                                        >
-                                            <QrCode className="size-4" aria-hidden="true" />
-                                            Selesaikan Pembayaran
-                                        </Link>
-                                    </CardContent>
-                                </Card>
-                            ))}
+                            {pending_orders.map((order) => {
+                                const needsApproval = order.approval_status === 'pending_approval';
+                                return (
+                                    <Card key={order.id} className="border-amber-300 bg-amber-50/40">
+                                        <CardHeader className="pb-3">
+                                            <div className="flex flex-wrap items-start justify-between gap-2">
+                                                <CardTitle className="text-base">{order.event_title}</CardTitle>
+                                                <Badge variant={needsApproval ? 'secondary' : 'warning'}>
+                                                    {needsApproval ? 'Menunggu Persetujuan Panitia' : 'Menunggu Bayar'}
+                                                </Badge>
+                                            </div>
+                                            <CardDescription>
+                                                {order.tier_name} · {order.quantity} tiket ·{' '}
+                                                <strong className="text-foreground">
+                                                    {formatRupiah(order.total_idr)}
+                                                </strong>
+                                            </CardDescription>
+                                        </CardHeader>
+                                        <CardContent className="flex flex-wrap items-center justify-between gap-3">
+                                            {needsApproval ? (
+                                                <p className="text-xs text-muted-foreground">
+                                                    Kuota telah ditahan. E-tiket atau tautan bayar aktif setelah panitia
+                                                    menyetujui pendaftaran Anda.
+                                                </p>
+                                            ) : (
+                                                <>
+                                                    <span className="text-xs text-muted-foreground">
+                                                        Kedaluwarsa: {formatDateTimeId(order.expires_at)}
+                                                    </span>
+                                                    <Link
+                                                        href={`/orders/${order.order_code}/pay`}
+                                                        className={buttonVariants({ variant: 'gold', size: 'sm' })}
+                                                    >
+                                                        <QrCode className="size-4" aria-hidden="true" />
+                                                        Selesaikan Pembayaran
+                                                    </Link>
+                                                </>
+                                            )}
+                                        </CardContent>
+                                    </Card>
+                                );
+                            })}
                         </div>
                     </section>
                 )}
@@ -188,7 +207,12 @@ export default function Index({
                                                     </strong>
                                                 </CardDescription>
                                             </div>
-                                            <OrderStatusBadge status={ord.status} />
+                                            <div className="flex flex-col items-end gap-1">
+                                                <OrderStatusBadge status={ord.status} />
+                                                {ord.approval_status === 'rejected' && (
+                                                    <Badge variant="destructive">Ditolak Panitia</Badge>
+                                                )}
+                                            </div>
                                         </div>
                                     </CardHeader>
                                     <CardContent className="flex flex-col gap-3">
@@ -196,6 +220,12 @@ export default function Index({
                                             Dibuat {formatDateTimeId(ord.created_at)}
                                             {ord.paid_at ? ` · Lunas ${formatDateTimeId(ord.paid_at)}` : ''}
                                         </p>
+
+                                        {ord.approval_status === 'rejected' && ord.approval_note && (
+                                            <p className="rounded-lg border border-red-200 bg-red-50/70 px-3 py-2 text-xs text-red-900">
+                                                <strong>Catatan penolakan:</strong> {ord.approval_note}
+                                            </p>
+                                        )}
 
                                         {ord.refund_status && (
                                             <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">

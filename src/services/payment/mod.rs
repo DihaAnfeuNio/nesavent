@@ -5,7 +5,7 @@ pub mod xendit;
 use crate::config::services::PaymentConfig;
 use crate::domain::unesa::PaymentMethod;
 
-pub use duitku::{DuitkuInvoiceParams, DuitkuInvoiceResponse, DuitkuProvider};
+pub use duitku::{DuitkuInvoiceParams, DuitkuInvoiceResponse, DuitkuProvider, DuitkuStatusResponse};
 pub use midtrans::MidtransQrisProvider;
 pub use xendit::XenditQrisProvider;
 

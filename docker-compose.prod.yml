@@ -40,6 +40,48 @@ services:
         volumes:
             - nesavent_storage:/app/storage/app/public
 
+    ssr:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        restart: unless-stopped
+        network_mode: 'service:app'
+        depends_on:
+            - app
+        command: ['node', '/app/bootstrap/ssr/app.js']
+
+    queue:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        restart: unless-stopped
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        env_file:
+            - .env.production
+        volumes:
+            - nesavent_storage:/app/storage/app/public
+        command: ['nesavent', 'queue:work', '--concurrency=4']
+
+    scheduler:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        restart: unless-stopped
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        env_file:
+            - .env.production
+        volumes:
+            - nesavent_storage:/app/storage/app/public
+        command: ['nesavent', 'schedule:work']
+
     caddy:
         image: caddy:2-alpine
         restart: unless-stopped

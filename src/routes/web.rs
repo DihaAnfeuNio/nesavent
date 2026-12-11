@@ -3,9 +3,9 @@ use laravel::http::middleware::{PreventRequestForgery, Throttle};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, auth, bookmarks, certificates, checkin, checkout, events, my_tickets, organizer_application,
-    organizer_events, organizer_finance, organizer_profile, organizer_team, organizers, pages, profile, promo_codes,
-    seo, verification, waitlist,
+    admin, auth, bookmarks, certificates, checkin, checkout, events, feedback, my_tickets, organizer_application,
+    organizer_approvals, organizer_events, organizer_finance, organizer_follows, organizer_profile, organizer_team,
+    organizers, pages, profile, promo_codes, seo, verification, waitlist,
 };
 use crate::http::middleware::{
     require_admin, require_approved_organizer, require_organizer_event_exporter, require_organizer_event_mutator,
@@ -67,14 +67,17 @@ pub fn routes(route: &mut Router) {
         route
             .post("/orders/{order}/refund", my_tickets::request_refund)
             .middleware(Throttle::per_minute(5).bucket("order-refund"));
+        route.post("/organizers/{organizer:slug}/follow", organizer_follows::toggle);
         route.get("/saved", bookmarks::index);
         route.post("/events/{event}/bookmark", bookmarks::toggle);
+        route.post("/tickets/{ticket}/feedback", feedback::store);
         route.get("/tickets/{ticket}/certificate.pdf", certificates::download);
         route
             .post("/events/{event}/checkout", checkout::store)
             .middleware(Throttle::per_minute(10).bucket("checkout"));
         route.post("/events/{event}/tiers/{ticket_tier}/waitlist", waitlist::store);
         route.get("/orders/{order}/pay", checkout::show_pay);
+        route.post("/orders/{order}/pay/verify", checkout::verify_payment);
         route.post("/orders/{order}/pay/simulate", checkout::simulate_pay);
         route.post("/orders/{order}/cancel", checkout::cancel);
 
@@ -108,6 +111,10 @@ pub fn routes(route: &mut Router) {
                 "/organizer/events/{event}/attendees/export",
                 organizer_events::export_attendees,
             );
+            route.get(
+                "/organizer/events/{event}/feedbacks/export",
+                organizer_events::export_feedbacks,
+            );
         });
         route.middleware(require_organizer_event_mutator).group(|route| {
             route.get("/organizer/events/{event}/edit", organizer_events::edit_form);
@@ -140,6 +147,14 @@ pub fn routes(route: &mut Router) {
             route.post(
                 "/organizer/events/{event}/refunds/{refund_request}/reject",
                 organizer_finance::reject_refund,
+            );
+            route.post(
+                "/organizer/events/{event}/registrations/{order}/approve",
+                organizer_approvals::approve,
+            );
+            route.post(
+                "/organizer/events/{event}/registrations/{order}/reject",
+                organizer_approvals::reject,
             );
         });
         route.middleware(require_organizer_event_scanner).group(|route| {

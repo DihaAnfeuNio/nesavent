@@ -1,10 +1,11 @@
 use laravel::event::{Event, listener};
-use laravel::mail::{self, Message};
+use laravel::mail;
 use laravel::time::{Dates, Timestamp, ToSpan};
 
 use crate::domain::unesa::OrderStatus;
 use crate::events::OrderPaid;
 use crate::models::Order;
+use crate::services::mail_template::build_branded_message;
 
 fn format_wib(ts: Timestamp) -> String {
     ts.plus(7.hours()).strftime("%d-%m-%Y %H:%M WIB").to_string()
@@ -92,8 +93,9 @@ impl SendOrderTicketEmail {
             ticket_lines,
         );
 
+        let heading = format!("E-Tiket {}", order.event.title);
         mail::to(&order.user)
-            .send(Message::new().subject(subject).text(body))
+            .send(build_branded_message(subject, heading, body, None))
             .await?;
 
         Ok(())

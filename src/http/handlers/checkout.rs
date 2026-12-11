@@ -1,16 +1,19 @@
 use std::collections::BTreeMap;
 
 use laravel::db;
-use laravel::inertia::{self, Page, props};
+use laravel::inertia::{self, props};
 use laravel::prelude::*;
 
-use crate::domain::unesa::OrderStatus;
+use crate::domain::unesa::{OrderApprovalStatus, OrderStatus};
 use crate::models::{Event, Order, OrderAttendee, TicketTier, User};
 use crate::services::ordering::{
-    OrderError, ReserveTicketsParams, cancel_pending_order, confirm_simulated_payment, release_all_expired_orders,
-    reserve_tickets,
+    OrderError, ReserveTicketsParams, WebhookSettlementError, WebhookSettlementOutcome, WebhookSettlementParams,
+    cancel_pending_order, confirm_simulated_payment, release_all_expired_orders, reserve_tickets,
+    settle_order_from_webhook,
 };
-use crate::services::payment::{ActivePaymentProvider, DuitkuInvoiceParams, PaymentProvider, active_provider};
+use crate::services::payment::{
+    ActivePaymentProvider, DuitkuInvoiceParams, DuitkuStatusResponse, PaymentProvider, active_provider,
+};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -159,7 +162,13 @@ pub async fn store(
         }
     };
 
-    if order.status == OrderStatus::Paid {
+    if order.approval_status == OrderApprovalStatus::PendingApproval {
+        inertia::flash(
+            "toast",
+            "Pendaftaran Anda telah diterima dan sedang menunggu persetujuan panitia.",
+        )?;
+        Ok(Redirect::to("/tickets"))
+    } else if order.status == OrderStatus::Paid {
         let msg = if order.discount_idr > 0 && order.unit_price_idr > 0 {
             "Pesanan dengan kode promo 100% berhasil dikonfirmasi! E-tiket Anda sudah siap."
         } else {
@@ -188,8 +197,19 @@ pub async fn store(
 }
 
 /// Displays the payment countdown and QRIS/Duitku checkout page (`GET /orders/{order}/pay`).
-pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order) -> laravel::Result<Page> {
+pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order) -> laravel::Result<Response> {
     laravel::abort_unless(order.user_id == user.id, 403)?;
+
+    if order.approval_status == OrderApprovalStatus::PendingApproval {
+        inertia::flash(
+            "toast",
+            "Pesanan ini masih menunggu persetujuan panitia sebelum pembayaran dibuka.",
+        )?;
+        return Ok(Redirect::to("/tickets").into_response());
+    }
+    if order.approval_status == OrderApprovalStatus::Rejected {
+        laravel::abort!(403, "Pengajuan pendaftaran untuk pesanan ini ditolak panitia.");
+    }
 
     let now = laravel::now().timestamp();
     if order.status == OrderStatus::Pending && order.expires_at <= now {
@@ -234,12 +254,95 @@ pub async fn show_pay(Authenticated(user): Authenticated<User>, mut order: Order
             is_simulation,
             server_now_ts,
         },
-    ))
+    )
+    .into_response())
+}
+
+/// Applies a fetched Duitku `transactionStatus` result to a pending order.
+/// Returns `Ok(true)` if settled/already paid, `Ok(false)` if still pending, or `Err(message)` on rejection/error.
+pub async fn apply_duitku_status_response(
+    order: &Order,
+    status: DuitkuStatusResponse,
+    now: laravel::time::Timestamp,
+) -> Result<bool, String> {
+    match status.status_code.as_str() {
+        "00" => {
+            let external_event_id = status
+                .reference
+                .unwrap_or_else(|| format!("{}:status:00", order.order_code));
+            let amount_idr = status.amount_idr.unwrap_or(order.total_idr);
+
+            match settle_order_from_webhook(WebhookSettlementParams {
+                provider: "duitku",
+                external_event_id,
+                order_code: order.order_code.clone(),
+                amount_idr,
+                payload_json: status.raw_json,
+                now,
+            })
+            .await
+            {
+                Ok(
+                    WebhookSettlementOutcome::Settled { .. }
+                    | WebhookSettlementOutcome::AlreadyPaid { .. }
+                    | WebhookSettlementOutcome::AlreadyProcessed { .. },
+                ) => Ok(true),
+                Ok(WebhookSettlementOutcome::Rejected { reason, .. }) => Err(reason.to_string()),
+                Err(WebhookSettlementError::AmountMismatch(msg) | WebhookSettlementError::NotFound(msg)) => Err(msg),
+                Err(WebhookSettlementError::Internal(msg)) => Err(msg),
+            }
+        }
+        "01" => Ok(false),
+        code => Err(format!(
+            "Pembayaran belum berhasil di Duitku (kode {code}: {}).",
+            status.status_message
+        )),
+    }
+}
+
+/// Actively checks Duitku `transactionStatus` when callback delivery is delayed (`POST /orders/{order}/pay/verify`).
+pub async fn verify_payment(Authenticated(user): Authenticated<User>, order: Order) -> laravel::Result<Redirect> {
+    laravel::abort_unless(order.user_id == user.id, 403)?;
+    if order.approval_status != OrderApprovalStatus::Approved {
+        laravel::abort!(403, "Pesanan belum disetujui panitia.");
+    }
+
+    if order.status == OrderStatus::Paid {
+        inertia::flash("toast", "Pembayaran sudah terkonfirmasi! E-tiket Anda siap.")?;
+        return Ok(Redirect::to("/tickets"));
+    }
+
+    let ActivePaymentProvider::Duitku(duitku) = active_provider() else {
+        laravel::abort!(403, "Verifikasi status langsung hanya tersedia pada mode Duitku.");
+    };
+
+    let status = match duitku.check_transaction_status(&order.order_code).await {
+        Ok(res) => res,
+        Err(err) => laravel::validation::invalid!(order => err),
+    };
+
+    match apply_duitku_status_response(&order, status, laravel::now().timestamp()).await {
+        Ok(true) => {
+            inertia::flash("toast", "Pembayaran Duitku terkonfirmasi! E-tiket Anda kini aktif.")?;
+            Ok(Redirect::to("/tickets"))
+        }
+        Ok(false) => {
+            inertia::flash(
+                "toast",
+                "Pembayaran masih menunggu di Duitku. Selesaikan pembayaran lalu coba periksa kembali.",
+            )?;
+            Ok(Redirect::to(format!("/orders/{}/pay", order.order_code)))
+        }
+        Err(msg) => laravel::validation::invalid!(order => msg),
+    }
 }
 
 /// Simulates instant QRIS settlement (`POST /orders/{order}/pay/simulate`).
 pub async fn simulate_pay(Authenticated(user): Authenticated<User>, order: Order) -> laravel::Result<Redirect> {
     laravel::abort_unless(order.user_id == user.id, 403)?;
+    if order.approval_status != OrderApprovalStatus::Approved {
+        laravel::abort!(403, "Pesanan belum disetujui panitia.");
+    }
     if !active_provider().is_simulation() {
         laravel::abort!(403, "Simulasi pembayaran hanya tersedia pada mode simulator lokal.");
     }

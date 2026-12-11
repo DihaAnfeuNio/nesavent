@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::unesa::{AudienceType, CampusLocation, EventCategory, EventStatus, Faculty};
 use crate::models::{
-    Certificate, EventAnnouncement, EventBookmark, EventWaitlist, Order, Organizer, PayoutRequest, PromoCode,
-    RefundRequest, Ticket, TicketTier,
+    Certificate, EventAnnouncement, EventBookmark, EventFeedback, EventWaitlist, Order, Organizer, PayoutRequest,
+    PromoCode, RefundRequest, Ticket, TicketTier,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +149,12 @@ pub struct Event {
     #[default]
     pub is_featured: bool,
     pub featured_rank: Option<i64>,
+    pub attendee_access_url: Option<String>,
+    pub attendee_access_label: Option<String>,
+    #[default]
+    pub require_feedback_for_certificate: bool,
+    #[default]
+    pub requires_approval: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -174,6 +180,8 @@ pub struct Event {
     pub payout_requests: HasMany<PayoutRequest>,
     #[has_many]
     pub refund_requests: HasMany<RefundRequest>,
+    #[has_many]
+    pub feedbacks: HasMany<EventFeedback>,
 }
 
 impl Event {

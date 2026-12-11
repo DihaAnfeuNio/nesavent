@@ -89,6 +89,17 @@ export default function Pay({
         );
     };
 
+    const handleVerifyPayment = () => {
+        setProcessing(true);
+        router.post(
+            `/orders/${order.order_code}/pay/verify`,
+            {},
+            {
+                onFinish: () => setProcessing(false),
+            },
+        );
+    };
+
     const handleCancel = () => {
         setProcessing(true);
         router.post(
@@ -280,9 +291,18 @@ export default function Pay({
                                                     <ExternalLink data-icon="inline-start" />
                                                     Bayar Sekarang di Duitku
                                                 </a>
+                                                <Button
+                                                    variant="outline"
+                                                    disabled={processing}
+                                                    onClick={handleVerifyPayment}
+                                                    className="w-full"
+                                                >
+                                                    <RefreshCw data-icon="inline-start" />
+                                                    {processing ? 'Memeriksa...' : 'Cek Status Pembayaran'}
+                                                </Button>
                                                 <p className="rounded-lg border border-border bg-muted/50 px-3 py-2.5 text-center text-xs text-muted-foreground">
-                                                    Halaman ini memperbarui status pesanan secara otomatis setelah
-                                                    pembayaran di Duitku terkonfirmasi.
+                                                    Halaman ini memperbarui status otomatis, atau klik Cek Status
+                                                    Pembayaran setelah selesai membayar di Duitku.
                                                 </p>
                                             </>
                                         ) : (

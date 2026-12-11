@@ -31,6 +31,7 @@ export type OrganizerStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 export type OrganizerMemberRole = 'owner' | 'manager' | 'scanner_staff';
 export type EventStatus = 'draft' | 'published' | 'closed' | 'cancelled';
 export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled';
+export type OrderApprovalStatus = 'approved' | 'pending_approval' | 'rejected';
 export type TicketStatus = 'valid' | 'cancelled';
 export type PayoutStatus = 'pending' | 'approved' | 'paid' | 'rejected';
 export type RefundStatus = 'pending' | 'approved' | 'rejected';
@@ -216,6 +217,7 @@ export interface PublicEventDetail {
     certificate_enabled?: boolean;
     certificate_title_override?: string | null;
     certificate_bg_path?: string | null;
+    requires_approval?: boolean;
     custom_fields?: CustomRegistrationField[];
     created_at: string;
     updated_at: string;
@@ -296,6 +298,8 @@ export interface OrderModel {
     discount_idr: number;
     total_idr: number;
     status: OrderStatus;
+    approval_status?: OrderApprovalStatus;
+    approval_note?: string | null;
     payment_method: PaymentMethod;
     payment_reference: string | null;
     payment_url?: string | null;
@@ -354,6 +358,9 @@ export interface MyTicketItem {
     certificate_eligible: boolean;
     certificate_code: string | null;
     certificate_download_url: string | null;
+    has_feedback?: boolean;
+    feedback_rating?: number | null;
+    feedback_comment?: string | null;
     can_edit_attendee?: boolean;
     can_transfer?: boolean;
     event: {
@@ -367,6 +374,9 @@ export interface MyTicketItem {
         end_at: string;
         status: EventStatus;
         certificate_enabled: boolean;
+        require_feedback_for_certificate?: boolean;
+        attendee_access_url?: string | null;
+        attendee_access_label?: string | null;
     };
 }
 
@@ -381,6 +391,8 @@ export interface OrderHistoryItem {
     discount_idr: number;
     total_idr: number;
     status: OrderStatus;
+    approval_status?: OrderApprovalStatus;
+    approval_note?: string | null;
     payment_method: PaymentMethod;
     paid_at: string | null;
     created_at: string;
@@ -413,6 +425,8 @@ export interface PendingOrderSummary {
     order_code: string;
     quantity: number;
     total_idr: number;
+    approval_status?: OrderApprovalStatus;
+    approval_note?: string | null;
     expires_at: string;
     event_title: string;
     event_slug: string;
@@ -471,6 +485,10 @@ export interface OrganizerEventModel {
     custom_fields_json?: string | null;
     is_featured?: boolean;
     featured_rank?: number | null;
+    attendee_access_url?: string | null;
+    attendee_access_label?: string | null;
+    require_feedback_for_certificate?: boolean;
+    requires_approval?: boolean;
     created_at: string;
     updated_at: string;
     ticket_tiers?: TicketTierModel[];
@@ -668,4 +686,31 @@ export interface AuditLogItem {
         name: string;
         email: string;
     } | null;
+}
+
+export interface PendingApprovalOrderRow {
+    id: number;
+    order_code: string;
+    buyer_name: string;
+    buyer_email: string;
+    tier_name: string;
+    quantity: number;
+    total_idr: number;
+    attendees: OrderAttendee[];
+    created_at: string;
+}
+
+export interface OrganizerFeedbackRow {
+    id: number;
+    attendee_name: string;
+    ticket_code: string;
+    rating: number;
+    comment: string | null;
+    created_at: string;
+}
+
+export interface EventFeedbackSummary {
+    total_count: number;
+    average_rating: number;
+    items: OrganizerFeedbackRow[];
 }

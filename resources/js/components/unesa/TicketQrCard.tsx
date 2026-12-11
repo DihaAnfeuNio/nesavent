@@ -6,10 +6,12 @@ import {
     CalendarPlus,
     CheckCircle2,
     Download,
+    ExternalLink,
     Maximize2,
     MapPin,
     Pencil,
     ShieldCheck,
+    Star,
     User,
 } from '@/components/icons';
 import { QRCodeSVG } from 'qrcode.react';
@@ -20,6 +22,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { CAMPUS_LABELS, formatDateTimeId } from '@/lib/format';
 import type { MyTicketItem } from '@/types/nesavent';
 
@@ -229,11 +232,19 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
         attendee_nim: '',
     });
 
+    const feedbackForm = useForm({
+        rating: ticket.feedback_rating ?? 5,
+        comment: ticket.feedback_comment ?? '',
+    });
+
     const isCancelled = ticket.status === 'cancelled' || ticket.event.status === 'cancelled';
     const isCheckedIn = ticket.checked_in_at !== null;
     const canExportCalendar = !isCancelled && (ticket.event.status === 'published' || ticket.event.status === 'closed');
     const canDownloadCertificate =
         !isCancelled && ticket.event.certificate_enabled && ticket.status === 'valid' && isCheckedIn;
+    const feedbackRequiredBeforeCert =
+        canDownloadCertificate && Boolean(ticket.event.require_feedback_for_certificate) && !ticket.has_feedback;
+    const attendeeAccessUrl = !isCancelled ? ticket.event.attendee_access_url : null;
 
     const handleDownloadPng = async () => {
         if (typeof window === 'undefined' || !qrSvgRef.current || isCancelled) return;
@@ -351,9 +362,21 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
 
                         {(canExportCalendar ||
                             canDownloadCertificate ||
+                            attendeeAccessUrl ||
                             ticket.can_edit_attendee ||
                             ticket.can_transfer) && (
                             <div className="flex flex-wrap gap-2 pt-1">
+                                {attendeeAccessUrl && (
+                                    <a
+                                        href={attendeeAccessUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={buttonVariants({ variant: 'default', size: 'sm' })}
+                                    >
+                                        <ExternalLink data-icon="inline-start" aria-hidden="true" />
+                                        {ticket.event.attendee_access_label?.trim() || 'Buka Tautan Peserta'}
+                                    </a>
+                                )}
                                 {canExportCalendar && (
                                     <a
                                         href={`/events/${ticket.event.slug}/calendar.ics`}
@@ -397,7 +420,7 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                                         Transfer Tiket
                                     </Button>
                                 )}
-                                {canDownloadCertificate && (
+                                {canDownloadCertificate && !feedbackRequiredBeforeCert && (
                                     <a
                                         href={
                                             ticket.certificate_download_url ?? `/tickets/${ticket.id}/certificate.pdf`
@@ -409,7 +432,7 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                                         Unduh E-Sertifikat (PDF)
                                     </a>
                                 )}
-                                {canDownloadCertificate && ticket.certificate_code && (
+                                {canDownloadCertificate && !feedbackRequiredBeforeCert && ticket.certificate_code && (
                                     <Link
                                         href={`/certificates/${ticket.certificate_code}`}
                                         className={buttonVariants({ variant: 'outline', size: 'sm' })}
@@ -419,6 +442,63 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                                     </Link>
                                 )}
                             </div>
+                        )}
+
+                        {feedbackRequiredBeforeCert && (
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    feedbackForm.post(`/tickets/${ticket.id}/feedback`, {
+                                        preserveScroll: true,
+                                    });
+                                }}
+                                className="flex flex-col gap-2.5 rounded-xl border border-amber-300 bg-amber-50/50 p-3.5"
+                            >
+                                <p className="text-xs font-bold text-foreground">
+                                    Isi Rating &amp; Ulasan Singkat untuk Membuka E-Sertifikat PDF
+                                </p>
+                                <div className="flex items-center gap-1" role="radiogroup" aria-label="Rating acara">
+                                    {[1, 2, 3, 4, 5].map((value) => (
+                                        <button
+                                            key={value}
+                                            type="button"
+                                            onClick={() => feedbackForm.setData('rating', value)}
+                                            aria-label={`${value} bintang`}
+                                            aria-pressed={feedbackForm.data.rating === value}
+                                            className="inline-flex size-9 items-center justify-center rounded-lg border border-transparent hover:bg-amber-100"
+                                        >
+                                            <Star
+                                                className={`size-5 ${
+                                                    feedbackForm.data.rating >= value
+                                                        ? 'fill-current text-amber-500'
+                                                        : 'text-muted-foreground'
+                                                }`}
+                                                aria-hidden="true"
+                                            />
+                                        </button>
+                                    ))}
+                                </div>
+                                <Textarea
+                                    rows={2}
+                                    maxLength={1000}
+                                    value={feedbackForm.data.comment}
+                                    onChange={(e) => feedbackForm.setData('comment', e.target.value)}
+                                    placeholder="Tulis kesan atau masukan singkat untuk panitia (opsional)"
+                                />
+                                <FieldError message={feedbackForm.errors.rating || feedbackForm.errors.comment} />
+                                <div className="flex justify-end">
+                                    <Button type="submit" variant="gold" size="sm" disabled={feedbackForm.processing}>
+                                        <Award data-icon="inline-start" aria-hidden="true" />
+                                        {feedbackForm.processing ? 'Mengirim...' : 'Kirim Ulasan & Buka Sertifikat'}
+                                    </Button>
+                                </div>
+                            </form>
+                        )}
+
+                        {ticket.has_feedback && ticket.feedback_rating && (
+                            <p className="rounded-lg bg-secondary/60 px-3 py-1.5 text-xs font-medium text-foreground">
+                                Ulasan terkirim ({ticket.feedback_rating}/5 bintang). Terima kasih atas masukan Anda.
+                            </p>
                         )}
 
                         {ticket.transferred_at && (

@@ -47,6 +47,15 @@ pub struct DuitkuInvoiceResponse {
     pub payment_url: String,
 }
 
+#[derive(Clone, Debug)]
+pub struct DuitkuStatusResponse {
+    pub status_code: String,
+    pub status_message: String,
+    pub reference: Option<String>,
+    pub amount_idr: Option<i64>,
+    pub raw_json: String,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DuitkuApiResponse {
@@ -54,6 +63,27 @@ struct DuitkuApiResponse {
     status_message: Option<String>,
     reference: Option<String>,
     payment_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DuitkuTransactionStatusApiResponse {
+    status_code: Option<String>,
+    status_message: Option<String>,
+    reference: Option<String>,
+    amount: Option<serde_json::Value>,
+}
+
+fn parse_duitku_amount(val: Option<&serde_json::Value>) -> Option<i64> {
+    match val? {
+        serde_json::Value::Number(n) => n.as_i64(),
+        serde_json::Value::String(s) => {
+            let trimmed = s.trim();
+            let int_part = trimmed.split('.').next().unwrap_or(trimmed).trim();
+            int_part.parse::<i64>().ok()
+        }
+        _ => None,
+    }
 }
 
 fn trimmed_non_empty(opt: &Option<String>) -> Option<&str> {
@@ -85,6 +115,22 @@ impl DuitkuProvider {
         } else {
             "https://api-sandbox.duitku.com/api/merchant/createInvoice"
         }
+    }
+
+    pub fn transaction_status_endpoint(&self) -> &'static str {
+        if self.is_production {
+            "https://passport.duitku.com/webapi/api/merchant/transactionStatus"
+        } else {
+            "https://sandbox.duitku.com/webapi/api/merchant/transactionStatus"
+        }
+    }
+
+    /// Computes Duitku `transactionStatus` `signature = MD5(merchantCode + merchantOrderId + apiKey)`.
+    pub fn sign_transaction_status(&self, order_code: &str) -> Option<String> {
+        let merchant_code = trimmed_non_empty(&self.merchant_code)?;
+        let api_key = trimmed_non_empty(&self.api_key)?;
+        let raw = format!("{merchant_code}{}{api_key}", order_code.trim());
+        Some(hex::encode(Md5::digest(raw.as_bytes())))
     }
 
     /// Computes Duitku POP `x-duitku-signature = SHA256(merchantCode + timestampMs + apiKey)`.
@@ -189,6 +235,71 @@ impl DuitkuProvider {
             .ok_or_else(|| "Duitku tidak mengembalikan paymentUrl.".to_string())?;
 
         Ok(DuitkuInvoiceResponse { reference, payment_url })
+    }
+
+    /// Queries Duitku `transactionStatus` API as a fallback if payment callback has not arrived.
+    pub async fn check_transaction_status(&self, order_code: &str) -> Result<DuitkuStatusResponse, String> {
+        self.check_transaction_status_at(self.transaction_status_endpoint(), order_code)
+            .await
+    }
+
+    /// Queries a specific Duitku `transactionStatus` URL (used in production and mock HTTP tests).
+    pub async fn check_transaction_status_at(
+        &self,
+        endpoint: &str,
+        order_code: &str,
+    ) -> Result<DuitkuStatusResponse, String> {
+        let merchant_code = trimmed_non_empty(&self.merchant_code)
+            .ok_or_else(|| "DUITKU_MERCHANT_CODE belum dikonfigurasi.".to_string())?;
+        let signature = self
+            .sign_transaction_status(order_code)
+            .ok_or_else(|| "DUITKU_API_KEY belum dikonfigurasi.".to_string())?;
+
+        let response = client::post(endpoint)
+            .timeout(15.seconds())
+            .accept_json()
+            .json(json!({
+                "merchantCode": merchant_code,
+                "merchantOrderId": order_code.trim(),
+                "signature": signature,
+            }))
+            .await
+            .map_err(|err| format!("Gagal menghubungi server status Duitku: {err}"))?;
+
+        let http_status = response.status();
+        let raw_json = response.text().into_owned();
+        let parsed: DuitkuTransactionStatusApiResponse = serde_json::from_str(&raw_json).map_err(|err| {
+            format!(
+                "Respons status Duitku (HTTP {}) tidak valid: {err}",
+                http_status.as_u16()
+            )
+        })?;
+
+        if !http_status.is_success() {
+            let detail = parsed.status_message.as_deref().unwrap_or("Permintaan ditolak");
+            return Err(format!("Duitku mengembalikan HTTP {}: {detail}", http_status.as_u16()));
+        }
+
+        let status_code = parsed
+            .status_code
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "Duitku tidak mengembalikan statusCode.".to_string())?;
+        let status_message = parsed
+            .status_message
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Status transaksi diterima".to_string());
+        let amount_idr = parse_duitku_amount(parsed.amount.as_ref());
+        let reference = parsed.reference.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+
+        Ok(DuitkuStatusResponse {
+            status_code,
+            status_message,
+            reference,
+            amount_idr,
+            raw_json,
+        })
     }
 }
 

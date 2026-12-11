@@ -1,13 +1,14 @@
 use std::collections::HashSet;
 
 use laravel::db;
-use laravel::mail::{self, Message};
+use laravel::mail;
 use laravel::queue::{Queueable, job};
 use laravel::time::{Dates, Timestamp, ToSpan};
 
 use crate::domain::unesa::{EventStatus, OrganizerStatus};
 use crate::models::{Event, EventWaitlist, TicketTier, User};
 use crate::services::db_tx::with_write_tx;
+use crate::services::mail_template::build_branded_message;
 
 #[derive(Clone, Queueable)]
 pub struct NotifyWaitlistJob {
@@ -128,7 +129,16 @@ pub async fn notify_waitlist_for_tier(event_id: i64, ticket_tier_id: i64) -> lar
             event_url,
         );
 
-        if let Err(err) = mail::to(user).send(Message::new().subject(subject).text(body)).await {
+        let heading = format!("Kuota {} Tersedia Lagi", tier.name);
+        if let Err(err) = mail::to(user)
+            .send(build_branded_message(
+                subject,
+                heading,
+                body,
+                Some(("Buka Halaman Acara", &event_url)),
+            ))
+            .await
+        {
             failed_ids.push(entry.id);
             first_error.get_or_insert(err);
         }

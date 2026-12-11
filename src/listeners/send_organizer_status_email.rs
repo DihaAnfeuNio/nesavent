@@ -1,8 +1,9 @@
 use laravel::event::{Event, listener};
-use laravel::mail::{self, Message};
+use laravel::mail;
 
 use crate::events::OrganizerStatusChanged;
 use crate::models::Organizer;
+use crate::services::mail_template::build_branded_message;
 
 pub struct SendOrganizerStatusEmail;
 
@@ -77,8 +78,9 @@ impl SendOrganizerStatusEmail {
             ),
         };
 
+        let heading = format!("Status Organizer {}", organizer.name);
         mail::to(&organizer.user)
-            .send(Message::new().subject(subject).text(body))
+            .send(build_branded_message(subject, heading, body, None))
             .await?;
 
         Ok(())

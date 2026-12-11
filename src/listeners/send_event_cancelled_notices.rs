@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, HashSet};
 
 use laravel::event::{Event, listener};
-use laravel::mail::{self, Message};
+use laravel::mail;
 use laravel::time::{Dates, Timestamp, ToSpan};
 
 use crate::domain::unesa::OrderStatus;
 use crate::events::EventCancelled;
 use crate::models::{Event as EventModel, Order, Ticket, User};
+use crate::services::mail_template::build_branded_message;
 
 fn format_wib(ts: Timestamp) -> String {
     ts.plus(7.hours()).strftime("%d-%m-%Y %H:%M WIB").to_string()
@@ -80,7 +81,10 @@ impl SendEventCancelledNotices {
                 user.name, ev.title, ev.organizer.name, scheduled_at, codes_block,
             );
 
-            mail::to(&user).send(Message::new().subject(subject).text(body)).await?;
+            let heading = format!("Pembatalan Acara: {}", ev.title);
+            mail::to(&user)
+                .send(build_branded_message(subject, heading, body, None))
+                .await?;
         }
 
         Ok(())

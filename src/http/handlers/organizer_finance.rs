@@ -1,6 +1,6 @@
 use laravel::db::{self, col};
 use laravel::inertia;
-use laravel::mail::{self, Message};
+use laravel::mail;
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
@@ -11,6 +11,7 @@ use crate::http::handlers::organizer_events::require_event_mutator_organizer;
 use crate::models::{Event, PayoutRequest, RefundRequest, TicketTier, User};
 use crate::services::audit;
 use crate::services::db_tx::with_write_tx;
+use crate::services::mail_template::build_branded_message;
 use crate::services::ordering::{dispatch_tier_quota_updates, dispatch_waitlist_notifications};
 
 #[derive(Clone, Debug, Serialize)]
@@ -367,17 +368,18 @@ pub async fn approve_refund(
 
             if let Ok(Some(buyer)) = User::find(buyer_id).await {
                 let _ = mail::to(&buyer)
-                    .send(
-                        Message::new()
-                            .subject(format!("[Nesavent] Pengajuan Refund Disetujui - {}", event.title))
-                            .text(format!(
-                                "Halo {},\n\n\
-                                Pengajuan refund Anda sebesar Rp {} untuk acara {} telah disetujui panitia. \
-                                Tiket pada pesanan terkait otomatis dibatalkan dan dana akan diproses ke rekening tujuan.\n\n\
-                                Terima kasih.",
-                                buyer.name, amount_idr, event.title
-                            )),
-                    )
+                    .send(build_branded_message(
+                        format!("[Nesavent] Pengajuan Refund Disetujui - {}", event.title),
+                        format!("Pengajuan Refund Disetujui: {}", event.title),
+                        format!(
+                            "Halo {},\n\n\
+                            Pengajuan refund Anda sebesar Rp {} untuk acara {} telah disetujui panitia. \
+                            Tiket pada pesanan terkait otomatis dibatalkan dan dana akan diproses ke rekening tujuan.\n\n\
+                            Terima kasih.",
+                            buyer.name, amount_idr, event.title
+                        ),
+                        None,
+                    ))
                     .await;
             }
 
@@ -466,16 +468,17 @@ pub async fn reject_refund(
         Ok(()) => {
             if let Ok(Some(buyer)) = User::find(buyer_id).await {
                 let _ = mail::to(&buyer)
-                    .send(
-                        Message::new()
-                            .subject(format!("[Nesavent] Pengajuan Refund Ditolak - {}", event.title))
-                            .text(format!(
-                                "Halo {},\n\n\
-                                Pengajuan refund Anda untuk acara {} ditolak oleh panitia dengan catatan:\n{}\n\n\
-                                Tiket Anda tetap aktif dan dapat digunakan untuk check-in.",
-                                buyer.name, event.title, review_note
-                            )),
-                    )
+                    .send(build_branded_message(
+                        format!("[Nesavent] Pengajuan Refund Ditolak - {}", event.title),
+                        format!("Pengajuan Refund Ditolak: {}", event.title),
+                        format!(
+                            "Halo {},\n\n\
+                            Pengajuan refund Anda untuk acara {} ditolak oleh panitia dengan catatan:\n{}\n\n\
+                            Tiket Anda tetap aktif dan dapat digunakan untuk check-in.",
+                            buyer.name, event.title, review_note
+                        ),
+                        None,
+                    ))
                     .await;
             }
 

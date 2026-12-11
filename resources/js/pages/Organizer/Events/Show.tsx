@@ -18,9 +18,12 @@ import {
     Save,
     Search,
     Send,
+    ShieldCheck,
+    Star,
     Tag,
     Trash2,
     Users,
+    XCircle,
 } from '@/components/icons';
 import { type FormEvent, useMemo, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -40,11 +43,13 @@ import type {
     CustomRegistrationField,
     EventAnalyticsProp,
     EventAnnouncementItem,
+    EventFeedbackSummary,
     EventPayoutSummary,
     OrganizerAttendeeRow,
     OrganizerEventModel,
     OrganizerMemberRole,
     PayoutRequestItem,
+    PendingApprovalOrderRow,
     PromoCodeModel,
     PromoDiscountType,
     RefundRequestRow,
@@ -85,6 +90,8 @@ export default function Show({
     payout_requests = [],
     payout_summary,
     refund_requests = [],
+    pending_approval_orders = [],
+    feedback_summary,
 }: {
     event: OrganizerEventModel;
     member_role?: OrganizerMemberRole;
@@ -95,6 +102,8 @@ export default function Show({
     payout_requests?: PayoutRequestItem[];
     payout_summary?: EventPayoutSummary;
     refund_requests?: RefundRequestRow[];
+    pending_approval_orders?: PendingApprovalOrderRow[];
+    feedback_summary?: EventFeedbackSummary;
 }) {
     const page = usePage<SharedPageProps>();
     const pageErrors = page.props.errors ?? {};
@@ -108,6 +117,7 @@ export default function Show({
     const [busyPromoId, setBusyPromoId] = useState<number | null>(null);
     const [attendeeSearch, setAttendeeSearch] = useState('');
     const [rejectingRefund, setRejectingRefund] = useState<RefundRequestRow | null>(null);
+    const [rejectingApproval, setRejectingApproval] = useState<PendingApprovalOrderRow | null>(null);
 
     const customFields: CustomRegistrationField[] = useMemo(() => {
         if (!event.custom_fields_json) return [];
@@ -140,6 +150,10 @@ export default function Show({
 
     const rejectRefundForm = useForm({
         review_note: '',
+    });
+
+    const rejectApprovalForm = useForm({
+        approval_note: '',
     });
 
     const tierForm = useForm({
@@ -189,6 +203,7 @@ export default function Show({
     const certForm = useForm({
         certificate_enabled: event.certificate_enabled ?? false,
         certificate_title_override: event.certificate_title_override ?? '',
+        require_feedback_for_certificate: event.require_feedback_for_certificate ?? false,
     });
 
     const announcementForm = useForm({
@@ -344,6 +359,10 @@ export default function Show({
             certificate_enabled: d.certificate_enabled,
             certificate_title_override: trimmedTitle === '' ? null : trimmedTitle,
             custom_fields_json: event.custom_fields_json ?? null,
+            attendee_access_url: event.attendee_access_url ?? null,
+            attendee_access_label: event.attendee_access_label ?? null,
+            require_feedback_for_certificate: d.require_feedback_for_certificate,
+            requires_approval: event.requires_approval ?? false,
         }));
         certForm.patch(`/organizer/events/${event.slug}`, {
             preserveScroll: true,
@@ -663,6 +682,23 @@ export default function Show({
                                         className="size-4 accent-primary"
                                     />
                                     <span>Aktifkan penerbitan e-sertifikat otomatis untuk peserta yang hadir</span>
+                                </label>
+                                <label
+                                    htmlFor="show-cert-require-feedback"
+                                    className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"
+                                >
+                                    <input
+                                        id="show-cert-require-feedback"
+                                        type="checkbox"
+                                        checked={certForm.data.require_feedback_for_certificate}
+                                        onChange={(e) =>
+                                            certForm.setData('require_feedback_for_certificate', e.target.checked)
+                                        }
+                                        className="size-4 accent-primary"
+                                    />
+                                    <span>
+                                        Wajibkan peserta mengisi rating &amp; ulasan sebelum mengunduh sertifikat
+                                    </span>
                                 </label>
                                 <Field
                                     invalid={Boolean(
@@ -1376,6 +1412,153 @@ export default function Show({
                     </CardContent>
                 </Card>
 
+                {canManageEvents && (event.requires_approval || pending_approval_orders.length > 0) && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <ShieldCheck className="size-5 text-primary" aria-hidden="true" />
+                                Persetujuan Pendaftaran Peserta ({pending_approval_orders.length})
+                            </CardTitle>
+                            <CardDescription>
+                                Tinju pendaftaran baru sebelum peserta melanjutkan pembayaran atau menerima e-tiket.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            {pending_approval_orders.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">
+                                    Tidak ada pengajuan pendaftaran yang menunggu persetujuan panitia saat ini.
+                                </p>
+                            ) : (
+                                <div className="flex flex-col gap-3">
+                                    {pending_approval_orders.map((ord) => (
+                                        <div
+                                            key={ord.id}
+                                            className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
+                                        >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div>
+                                                    <span className="font-mono text-xs font-bold text-primary">
+                                                        {ord.order_code}
+                                                    </span>
+                                                    <p className="text-sm font-bold text-foreground">
+                                                        {ord.buyer_name} ({ord.buyer_email})
+                                                    </p>
+                                                    <p className="text-xs text-muted-foreground">
+                                                        {ord.tier_name} · {ord.quantity} tiket ·{' '}
+                                                        {formatRupiah(ord.total_idr)} · Diajukan{' '}
+                                                        {formatCompactDateTimeId(ord.created_at)}
+                                                    </p>
+                                                </div>
+                                                <Badge variant="warning">Menunggu Persetujuan</Badge>
+                                            </div>
+                                            {ord.attendees.length > 0 && (
+                                                <div className="rounded-lg bg-muted/40 px-3 py-2 text-xs text-foreground">
+                                                    <strong>Peserta:</strong>{' '}
+                                                    {ord.attendees
+                                                        .map((a) => (a.nim ? `${a.name} (${a.nim})` : a.name))
+                                                        .join(', ')}
+                                                </div>
+                                            )}
+                                            {canMutate && (
+                                                <div className="flex flex-wrap gap-2 pt-1">
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        onClick={() =>
+                                                            router.post(
+                                                                `/organizer/events/${event.slug}/registrations/${ord.order_code}/approve`,
+                                                                {},
+                                                                { preserveScroll: true },
+                                                            )
+                                                        }
+                                                    >
+                                                        <CheckCircle2 data-icon="inline-start" aria-hidden="true" />
+                                                        Setujui Pendaftaran
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="text-destructive hover:text-destructive"
+                                                        onClick={() => {
+                                                            rejectApprovalForm.reset();
+                                                            setRejectingApproval(ord);
+                                                        }}
+                                                    >
+                                                        <XCircle data-icon="inline-start" aria-hidden="true" />
+                                                        Tolak
+                                                    </Button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
+
+                {canManageEvents && feedback_summary && (
+                    <Card>
+                        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <CardTitle className="flex items-center gap-2">
+                                    <Star className="size-5 fill-current text-amber-500" aria-hidden="true" />
+                                    Ringkasan Ulasan &amp; Rating Peserta ({feedback_summary.total_count})
+                                </CardTitle>
+                                <CardDescription>
+                                    Rata-rata rating:{' '}
+                                    <strong className="text-foreground">
+                                        {feedback_summary.total_count > 0
+                                            ? `${feedback_summary.average_rating.toFixed(1)} / 5.0`
+                                            : 'Belum ada ulasan'}
+                                    </strong>
+                                </CardDescription>
+                            </div>
+                            {feedback_summary.total_count > 0 && (
+                                <a
+                                    href={`/organizer/events/${event.slug}/feedbacks/export`}
+                                    download={`ulasan-${event.slug}.csv`}
+                                    className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                >
+                                    <Download data-icon="inline-start" aria-hidden="true" />
+                                    Unduh Ulasan (CSV)
+                                </a>
+                            )}
+                        </CardHeader>
+                        <CardContent>
+                            {feedback_summary.items.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">
+                                    Ulasan peserta yang sudah check-in akan tampil di sini.
+                                </p>
+                            ) : (
+                                <div className="flex flex-col gap-3">
+                                    {feedback_summary.items.map((fb) => (
+                                        <div
+                                            key={fb.id}
+                                            className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-3.5"
+                                        >
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <p className="text-sm font-bold text-foreground">
+                                                    {fb.attendee_name}{' '}
+                                                    <span className="font-mono text-xs font-normal text-muted-foreground">
+                                                        ({fb.ticket_code})
+                                                    </span>
+                                                </p>
+                                                <Badge variant="secondary">{fb.rating} / 5 Bintang</Badge>
+                                            </div>
+                                            {fb.comment && <p className="text-xs text-foreground">{fb.comment}</p>}
+                                            <p className="text-[11px] text-muted-foreground">
+                                                Dikirim {formatCompactDateTimeId(fb.created_at)}
+                                            </p>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
+
                 {canManageEvents && (
                     <Card>
                         <CardHeader>
@@ -1865,6 +2048,48 @@ export default function Show({
                         </Button>
                         <Button type="submit" variant="destructive" disabled={rejectRefundForm.processing}>
                             Kirim Penolakan
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
+            <Dialog open={rejectingApproval !== null} onOpenChange={(open) => !open && setRejectingApproval(null)}>
+                <DialogHeader>
+                    <DialogTitle>Tolak Pengajuan Pendaftaran</DialogTitle>
+                    <DialogDescription>
+                        Kuota tiket untuk <strong>{rejectingApproval?.order_code}</strong> akan langsung dikembalikan.
+                    </DialogDescription>
+                </DialogHeader>
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!rejectingApproval) return;
+                        rejectApprovalForm.post(
+                            `/organizer/events/${event.slug}/registrations/${rejectingApproval.order_code}/reject`,
+                            {
+                                preserveScroll: true,
+                                onSuccess: () => setRejectingApproval(null),
+                            },
+                        );
+                    }}
+                    className="flex flex-col gap-4"
+                >
+                    <Field invalid={Boolean(rejectApprovalForm.errors.approval_note)}>
+                        <FieldLabel htmlFor="reject-approval-note">Catatan Panitia (Opsional)</FieldLabel>
+                        <Textarea
+                            id="reject-approval-note"
+                            maxLength={500}
+                            value={rejectApprovalForm.data.approval_note}
+                            onChange={(e) => rejectApprovalForm.setData('approval_note', e.target.value)}
+                            placeholder="Contoh: Peserta belum memenuhi syarat administratif program studi."
+                        />
+                        <FieldError message={rejectApprovalForm.errors.approval_note} />
+                    </Field>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setRejectingApproval(null)}>
+                            Batal
+                        </Button>
+                        <Button type="submit" variant="destructive" disabled={rejectApprovalForm.processing}>
+                            Tolak Pendaftaran
                         </Button>
                     </div>
                 </form>

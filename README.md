@@ -73,6 +73,7 @@ Paket produksi tersedia di [Dockerfile](Dockerfile), [docker-compose.prod.yml](d
 
 ```bash
 # Siapkan .env.production berdasarkan .env.example (PostgreSQL, APP_URL, DASHBOARD_URL, Google OAuth, payment live, SMTP)
+# Stack produksi mencakup layanan: postgres, redis, app, ssr, queue, scheduler, dan caddy.
 docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml exec app nesavent migrate
 ```

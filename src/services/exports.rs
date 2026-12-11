@@ -2,7 +2,9 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::models::{Event, Ticket, TicketTier};
+use laravel::time::{Dates, ToSpan};
+
+use crate::models::{Event, EventFeedback, Ticket, TicketTier};
 
 fn neutralize_csv_formula(value: &str) -> Cow<'_, str> {
     let first = value.chars().next();
@@ -87,6 +89,42 @@ pub async fn build_attendees_csv(event_id: i64) -> laravel::Result<String> {
         }
 
         csv.push_str("\r\n");
+    }
+
+    Ok(csv)
+}
+
+/// Builds an Excel-compatible UTF-8 BOM RFC 4180 CSV export of all event feedback entries.
+pub async fn build_feedbacks_csv(event_id: i64) -> laravel::Result<String> {
+    let feedbacks = EventFeedback::query()
+        .with(EventFeedback::ticket)
+        .filter(EventFeedback::event_id.eq(event_id))
+        .order_by(EventFeedback::id.asc())
+        .get()
+        .await?;
+
+    let mut csv = String::with_capacity(256 + feedbacks.len() * 96);
+    csv.push('\u{FEFF}');
+    csv.push_str("Nama Peserta,Kode Tiket,Rating,Komentar,Waktu Kirim\r\n");
+
+    for entry in feedbacks {
+        let ticket: &Ticket = &entry.ticket;
+        let comment = entry.comment.as_deref().unwrap_or("");
+        let submitted_wib = entry
+            .created_at
+            .plus(7.hours())
+            .strftime("%Y-%m-%d %H:%M WIB")
+            .to_string();
+
+        let _ = write!(
+            csv,
+            "{},{},{},{},{}\r\n",
+            escape_csv_cell(&ticket.attendee_name),
+            escape_csv_cell(&ticket.ticket_code),
+            entry.rating,
+            escape_csv_cell(comment),
+            escape_csv_cell(&submitted_wib),
+        );
     }
 
     Ok(csv)

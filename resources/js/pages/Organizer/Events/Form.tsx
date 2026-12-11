@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import { ArrowLeft, Award, FileQuestion, ImagePlus, Plus, Save, Trash2 } from '@/components/icons';
+import { ArrowLeft, Award, FileQuestion, ImagePlus, Lock, Plus, Save, Trash2 } from '@/components/icons';
 import { type ChangeEvent, type FormEvent, useState } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -68,6 +68,10 @@ export default function Form({
         certificate_bg: File | null;
         remove_certificate_bg: boolean;
         custom_fields_json: string;
+        attendee_access_url: string;
+        attendee_access_label: string;
+        require_feedback_for_certificate: boolean;
+        requires_approval: boolean;
     }>({
         title: event?.title ?? '',
         summary: event?.summary ?? '',
@@ -85,6 +89,10 @@ export default function Form({
         certificate_bg: null,
         remove_certificate_bg: false,
         custom_fields_json: event?.custom_fields_json ?? '',
+        attendee_access_url: event?.attendee_access_url ?? '',
+        attendee_access_label: event?.attendee_access_label ?? '',
+        require_feedback_for_certificate: event?.require_feedback_for_certificate ?? false,
+        requires_approval: event?.requires_approval ?? false,
     });
 
     const handlePosterChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -161,6 +169,8 @@ export default function Form({
 
         form.transform((data) => {
             const trimmedCertTitle = data.certificate_title_override.trim();
+            const trimmedAccessUrl = data.attendee_access_url.trim();
+            const trimmedAccessLabel = data.attendee_access_label.trim();
             const payload: Record<string, unknown> = {
                 ...data,
                 start_at: data.start_at ? new Date(data.start_at).toISOString() : '',
@@ -169,6 +179,10 @@ export default function Form({
                 certificate_title_override: trimmedCertTitle === '' ? null : trimmedCertTitle,
                 remove_certificate_bg: data.remove_certificate_bg,
                 custom_fields_json: customFieldsJson,
+                attendee_access_url: trimmedAccessUrl === '' ? null : trimmedAccessUrl,
+                attendee_access_label: trimmedAccessLabel === '' ? null : trimmedAccessLabel,
+                require_feedback_for_certificate: data.require_feedback_for_certificate,
+                requires_approval: data.requires_approval,
             };
             if (!data.poster) {
                 delete payload.poster;
@@ -178,6 +192,12 @@ export default function Form({
             }
             if (trimmedCertTitle === '' && hasFileUpload) {
                 delete payload.certificate_title_override;
+            }
+            if (trimmedAccessUrl === '' && hasFileUpload) {
+                delete payload.attendee_access_url;
+            }
+            if (trimmedAccessLabel === '' && hasFileUpload) {
+                delete payload.attendee_access_label;
             }
             if (customFieldsJson === null && hasFileUpload) {
                 delete payload.custom_fields_json;
@@ -423,6 +443,23 @@ export default function Form({
                                             Aktifkan e-sertifikat PDF otomatis untuk peserta valid yang sudah check-in
                                         </span>
                                     </label>
+                                    <label
+                                        htmlFor="ev-require-feedback"
+                                        className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"
+                                    >
+                                        <input
+                                            id="ev-require-feedback"
+                                            type="checkbox"
+                                            checked={form.data.require_feedback_for_certificate}
+                                            onChange={(e) =>
+                                                form.setData('require_feedback_for_certificate', e.target.checked)
+                                            }
+                                            className="size-4 accent-primary"
+                                        />
+                                        <span>
+                                            Wajibkan peserta mengisi rating &amp; ulasan sebelum mengunduh e-sertifikat
+                                        </span>
+                                    </label>
                                     <Field invalid={Boolean(form.errors.certificate_title_override)}>
                                         <FieldLabel htmlFor="ev-cert-title">
                                             Judul Khusus di E-Sertifikat (Opsional)
@@ -603,6 +640,62 @@ export default function Form({
                                         </div>
                                     ))}
                                     <FieldError message={form.errors.custom_fields_json} />
+                                </div>
+
+                                <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/30 p-4">
+                                    <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                                        <Lock className="size-4 text-primary" aria-hidden="true" />
+                                        Akses Khusus Peserta &amp; Persetujuan Pendaftaran
+                                    </div>
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                        <Field invalid={Boolean(form.errors.attendee_access_url)}>
+                                            <FieldLabel htmlFor="ev-access-url">
+                                                Tautan Khusus Peserta (WhatsApp / Zoom, Opsional)
+                                            </FieldLabel>
+                                            <Input
+                                                id="ev-access-url"
+                                                type="url"
+                                                maxLength={500}
+                                                value={form.data.attendee_access_url}
+                                                onChange={(e) => form.setData('attendee_access_url', e.target.value)}
+                                                placeholder="https://chat.whatsapp.com/..."
+                                            />
+                                            <FieldDescription>
+                                                Hanya tampil di halaman Tiket Saya untuk pemilik tiket aktif. Tidak
+                                                ditampilkan di halaman publik acara.
+                                            </FieldDescription>
+                                            <FieldError message={form.errors.attendee_access_url} />
+                                        </Field>
+                                        <Field invalid={Boolean(form.errors.attendee_access_label)}>
+                                            <FieldLabel htmlFor="ev-access-label">
+                                                Label Tombol Tautan (Opsional)
+                                            </FieldLabel>
+                                            <Input
+                                                id="ev-access-label"
+                                                maxLength={120}
+                                                value={form.data.attendee_access_label}
+                                                onChange={(e) => form.setData('attendee_access_label', e.target.value)}
+                                                placeholder="Contoh: Gabung Grup WhatsApp Peserta"
+                                            />
+                                            <FieldError message={form.errors.attendee_access_label} />
+                                        </Field>
+                                    </div>
+                                    <label
+                                        htmlFor="ev-requires-approval"
+                                        className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground"
+                                    >
+                                        <input
+                                            id="ev-requires-approval"
+                                            type="checkbox"
+                                            checked={form.data.requires_approval}
+                                            onChange={(e) => form.setData('requires_approval', e.target.checked)}
+                                            className="size-4 accent-primary"
+                                        />
+                                        <span>
+                                            Wajibkan persetujuan panitia sebelum pembayaran dibuka atau e-tiket
+                                            diterbitkan
+                                        </span>
+                                    </label>
                                 </div>
                             </FieldGroup>
 
