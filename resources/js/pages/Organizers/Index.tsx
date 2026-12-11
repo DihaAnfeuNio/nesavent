@@ -1,13 +1,12 @@
-import { Link, router } from '@inertiajs/react';
-import { Building2, CalendarDays, MapPin, RotateCcw, Search, SlidersHorizontal, X } from '@/components/icons';
+import { router } from '@inertiajs/react';
+import { Building2, RotateCcw, Search, SlidersHorizontal, X } from '@/components/icons';
 import { type FormEvent, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { OrganizerCard } from '@/components/unesa/OrganizerCard';
 import { AppLayout } from '@/layouts/AppLayout';
-import { CAMPUS_SHORT_LABELS, FACULTY_LABELS, ORG_TYPE_LABELS, groupFacultyOptions, posterUrl } from '@/lib/format';
+import { CAMPUS_SHORT_LABELS, FACULTY_LABELS, groupFacultyOptions } from '@/lib/format';
 import type {
     CampusLocation,
     Faculty,
@@ -27,16 +26,6 @@ type FilterKey = 'q' | 'campus' | 'org_type' | 'faculty';
 
 function findOptionLabel(list: SelectOption[], value: string): string {
     return list.find((item) => item.value === value)?.label ?? value;
-}
-
-function getOrganizerMonogram(name: string): string {
-    const words = name
-        .trim()
-        .split(/\s+/)
-        .filter((w) => w.length > 0);
-    if (words.length === 0) return 'OR';
-    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-    return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
 
 export default function Index({
@@ -389,116 +378,27 @@ export default function Index({
                             </div>
                         ) : (
                             <div
-                                className={`grid grid-cols-1 gap-4 transition-opacity sm:grid-cols-2 xl:grid-cols-3 ${
+                                className={`grid grid-cols-1 gap-6 transition-opacity sm:grid-cols-2 xl:grid-cols-3 ${
                                     isFiltering ? 'opacity-60' : 'opacity-100'
                                 }`}
                             >
                                 {organizers.map((org) => (
-                                    <article key={org.id} className="group relative h-full rounded-xl">
-                                        <Card className="flex h-full flex-col gap-0 overflow-hidden border-border/90 p-0 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md">
-                                            <div className="relative flex flex-col items-center justify-center border-b border-border/60 bg-secondary/45 px-5 pt-11 pb-5">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setOrgType(org.org_type);
-                                                        applyFilters({ org_type: org.org_type });
-                                                    }}
-                                                    className="absolute top-3 left-3 z-10 cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                                >
-                                                    <Badge
-                                                        variant="secondary"
-                                                        className="border border-border/70 bg-white/95 text-[11px] font-semibold text-unesa-navy transition-colors hover:bg-unesa-navy hover:text-white"
-                                                    >
-                                                        {ORG_TYPE_LABELS[org.org_type] ?? org.org_type}
-                                                    </Badge>
-                                                </button>
-
-                                                <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full border border-border/70 bg-white/95 px-2.5 py-0.5 text-[11px] font-semibold text-unesa-navy tabular-nums">
-                                                    <CalendarDays className="size-3" aria-hidden="true" />
-                                                    {org.upcoming_event_count > 0
-                                                        ? `${org.upcoming_event_count} aktif`
-                                                        : `${org.total_event_count} agenda`}
-                                                </span>
-
-                                                {posterUrl(org.logo_path) ? (
-                                                    <div className="flex size-24 items-center justify-center overflow-hidden rounded-2xl border border-border bg-white p-2 shadow-xs transition-transform duration-150 group-hover:scale-[1.03]">
-                                                        <img
-                                                            src={posterUrl(org.logo_path) ?? undefined}
-                                                            alt={`Logo ${org.name}`}
-                                                            width={96}
-                                                            height={96}
-                                                            className="size-full object-contain"
-                                                        />
-                                                    </div>
-                                                ) : (
-                                                    <div
-                                                        aria-hidden="true"
-                                                        className="flex size-24 flex-col items-center justify-center gap-1.5 rounded-2xl bg-unesa-navy text-2xl font-extrabold tracking-tight text-white shadow-xs transition-transform duration-150 group-hover:scale-[1.03]"
-                                                    >
-                                                        <span>{getOrganizerMonogram(org.name)}</span>
-                                                        <span className="h-1 w-7 rounded-full bg-unesa-gold" />
-                                                    </div>
-                                                )}
-                                            </div>
-
-                                            <CardContent className="flex flex-1 flex-col items-center gap-3 p-4 text-center">
-                                                <h2 className="line-clamp-2 text-base font-bold text-foreground transition-colors group-hover:text-unesa-navy">
-                                                    <Link
-                                                        href={`/organizers/${org.slug}`}
-                                                        className="rounded-sm after:absolute after:inset-0 after:z-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
-                                                    >
-                                                        {org.name}
-                                                    </Link>
-                                                </h2>
-
-                                                <div className="relative z-10 mt-auto flex flex-wrap items-center justify-center gap-1.5 pt-1">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setCampus(org.campus_location);
-                                                            applyFilters({ campus: org.campus_location });
-                                                        }}
-                                                        className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                                    >
-                                                        <Badge
-                                                            variant="outline"
-                                                            className="text-[11px] transition-colors hover:border-primary/50 hover:bg-secondary hover:text-unesa-navy"
-                                                        >
-                                                            <MapPin className="size-3" aria-hidden="true" />
-                                                            {CAMPUS_SHORT_LABELS[org.campus_location] ??
-                                                                org.campus_location}
-                                                        </Badge>
-                                                    </button>
-
-                                                    {org.faculty ? (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                const fac = org.faculty ?? '';
-                                                                setFaculty(fac);
-                                                                applyFilters({ faculty: fac });
-                                                            }}
-                                                            className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                                                        >
-                                                            <Badge
-                                                                variant="outline"
-                                                                className="max-w-44 truncate text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:bg-secondary hover:text-unesa-navy"
-                                                            >
-                                                                {FACULTY_LABELS[org.faculty] ?? org.faculty}
-                                                            </Badge>
-                                                        </button>
-                                                    ) : (
-                                                        <Badge
-                                                            variant="outline"
-                                                            className="text-[11px] font-medium text-muted-foreground"
-                                                        >
-                                                            Lintas Fakultas
-                                                        </Badge>
-                                                    )}
-                                                </div>
-                                            </CardContent>
-                                        </Card>
-                                    </article>
+                                    <OrganizerCard
+                                        key={org.id}
+                                        organizer={org}
+                                        onFilterOrgType={(val) => {
+                                            setOrgType(val);
+                                            applyFilters({ org_type: val });
+                                        }}
+                                        onFilterCampus={(val) => {
+                                            setCampus(val);
+                                            applyFilters({ campus: val });
+                                        }}
+                                        onFilterFaculty={(val) => {
+                                            setFaculty(val);
+                                            applyFilters({ faculty: val });
+                                        }}
+                                    />
                                 ))}
                             </div>
                         )}
