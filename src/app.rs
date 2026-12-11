@@ -1,5 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
-use laravel::head::{Head, OgType, Robots, TwitterCard};
+use laravel::head::{Head, OgImage, OgType, Robots, TwitterCard};
 use laravel::{Application, inertia, model};
 
 use crate::config::app_domains::AppDomainsConfig;
@@ -43,7 +43,8 @@ pub fn configure() -> ApplicationBuilder {
                     .append(example_middleware);
             });
         })
-        .with_head(|head, _config| {
+        .with_head(|head, config| {
+            let default_og = format!("{}/og-default.png", config.app.url.trim_end_matches('/'));
             head.defaults(
                 Head::new()
                     .title("Nesavent: Tiket & Event Kampus UNESA")
@@ -52,6 +53,7 @@ pub fn configure() -> ApplicationBuilder {
                     .canonical()
                     .og_type(OgType::Website)
                     .og_site_name("Nesavent")
+                    .og_image(OgImage::new(default_og).alt("Nesavent: Tiket & Event Kampus UNESA"))
                     .twitter_card(TwitterCard::SummaryLargeImage),
             );
             head.errors(Head::new().robots([Robots::NoIndex, Robots::Follow]));

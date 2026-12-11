@@ -1,5 +1,6 @@
-import { Link } from '@inertiajs/react';
+import { Link, useForm } from '@inertiajs/react';
 import {
+    ArrowLeftRight,
     Award,
     CalendarDays,
     CalendarPlus,
@@ -7,6 +8,7 @@ import {
     Download,
     Maximize2,
     MapPin,
+    Pencil,
     ShieldCheck,
     User,
 } from 'lucide-react';
@@ -16,6 +18,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { CAMPUS_LABELS, formatDateTimeId } from '@/lib/format';
 import type { MyTicketItem } from '@/types/nesavent';
 
@@ -208,9 +212,22 @@ async function renderTicketPng(svgElement: SVGSVGElement, ticket: MyTicketItem):
 
 export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
     const [zoomOpen, setZoomOpen] = useState(false);
+    const [editOpen, setEditOpen] = useState(false);
+    const [transferOpen, setTransferOpen] = useState(false);
     const [downloading, setDownloading] = useState(false);
     const [downloadError, setDownloadError] = useState<string | null>(null);
     const qrSvgRef = useRef<SVGSVGElement | null>(null);
+
+    const editForm = useForm({
+        attendee_name: ticket.attendee_name,
+        attendee_nim: ticket.attendee_nim ?? '',
+    });
+
+    const transferForm = useForm({
+        recipient_email: '',
+        attendee_name: '',
+        attendee_nim: '',
+    });
 
     const isCancelled = ticket.status === 'cancelled' || ticket.event.status === 'cancelled';
     const isCheckedIn = ticket.checked_in_at !== null;
@@ -332,7 +349,10 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                             </span>
                         </div>
 
-                        {(canExportCalendar || canDownloadCertificate) && (
+                        {(canExportCalendar ||
+                            canDownloadCertificate ||
+                            ticket.can_edit_attendee ||
+                            ticket.can_transfer) && (
                             <div className="flex flex-wrap gap-2 pt-1">
                                 {canExportCalendar && (
                                     <a
@@ -343,6 +363,39 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                                         <CalendarPlus data-icon="inline-start" aria-hidden="true" />
                                         Simpan ke Kalender (.ics)
                                     </a>
+                                )}
+                                {ticket.can_edit_attendee && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => {
+                                            editForm.setData({
+                                                attendee_name: ticket.attendee_name,
+                                                attendee_nim: ticket.attendee_nim ?? '',
+                                            });
+                                            editForm.clearErrors();
+                                            setEditOpen(true);
+                                        }}
+                                    >
+                                        <Pencil data-icon="inline-start" aria-hidden="true" />
+                                        Ubah Data
+                                    </Button>
+                                )}
+                                {ticket.can_transfer && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => {
+                                            transferForm.reset();
+                                            transferForm.clearErrors();
+                                            setTransferOpen(true);
+                                        }}
+                                    >
+                                        <ArrowLeftRight data-icon="inline-start" aria-hidden="true" />
+                                        Transfer Tiket
+                                    </Button>
                                 )}
                                 {canDownloadCertificate && (
                                     <a
@@ -366,6 +419,12 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                                     </Link>
                                 )}
                             </div>
+                        )}
+
+                        {ticket.transferred_at && (
+                            <p className="rounded-lg bg-secondary px-3 py-1.5 text-xs font-medium text-unesa-navy">
+                                Tiket hasil pengalihan pada {formatDateTimeId(ticket.transferred_at)}.
+                            </p>
                         )}
 
                         {downloadError && (
@@ -399,6 +458,130 @@ export function TicketQrCard({ ticket }: { ticket: MyTicketItem }) {
                     </code>
                     <p className="text-sm font-semibold text-foreground">{ticket.attendee_name}</p>
                 </div>
+            </Dialog>
+
+            <Dialog open={editOpen} onOpenChange={setEditOpen}>
+                <DialogHeader>
+                    <DialogTitle>Ubah Data Peserta</DialogTitle>
+                    <DialogDescription>
+                        Perbaiki nama atau NIM pada tiket <strong>{ticket.ticket_code}</strong> sebelum check-in atau
+                        penerbitan e-sertifikat.
+                    </DialogDescription>
+                </DialogHeader>
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        editForm.transform((d) => ({
+                            attendee_name: d.attendee_name.trim(),
+                            attendee_nim: d.attendee_nim.trim() === '' ? null : d.attendee_nim.trim(),
+                        }));
+                        editForm.patch(`/tickets/${ticket.id}/attendee`, {
+                            preserveScroll: true,
+                            onSuccess: () => setEditOpen(false),
+                        });
+                    }}
+                    className="flex flex-col gap-4"
+                >
+                    <Field invalid={Boolean(editForm.errors.attendee_name)}>
+                        <FieldLabel htmlFor={`edit-name-${ticket.id}`}>Nama Lengkap Peserta</FieldLabel>
+                        <Input
+                            id={`edit-name-${ticket.id}`}
+                            required
+                            minLength={2}
+                            maxLength={120}
+                            value={editForm.data.attendee_name}
+                            onChange={(e) => editForm.setData('attendee_name', e.target.value)}
+                        />
+                        <FieldError message={editForm.errors.attendee_name} />
+                    </Field>
+                    <Field invalid={Boolean(editForm.errors.attendee_nim)}>
+                        <FieldLabel htmlFor={`edit-nim-${ticket.id}`}>NIM UNESA (Opsional)</FieldLabel>
+                        <Input
+                            id={`edit-nim-${ticket.id}`}
+                            value={editForm.data.attendee_nim}
+                            onChange={(e) => editForm.setData('attendee_nim', e.target.value)}
+                            placeholder="Kosongkan jika bukan mahasiswa UNESA"
+                        />
+                        <FieldError message={editForm.errors.attendee_nim} />
+                    </Field>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
+                            Batal
+                        </Button>
+                        <Button type="submit" disabled={editForm.processing}>
+                            Simpan Perubahan
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
+
+            <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
+                <DialogHeader>
+                    <DialogTitle>Transfer Kepemilikan Tiket</DialogTitle>
+                    <DialogDescription>
+                        Alihkan tiket <strong>{ticket.ticket_code}</strong> ke akun Nesavent milik teman Anda. Aksi ini
+                        memindahkan tiket langsung dari dompet Anda.
+                    </DialogDescription>
+                </DialogHeader>
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        transferForm.transform((d) => ({
+                            recipient_email: d.recipient_email.trim(),
+                            attendee_name: d.attendee_name.trim(),
+                            attendee_nim: d.attendee_nim.trim() === '' ? null : d.attendee_nim.trim(),
+                        }));
+                        transferForm.post(`/tickets/${ticket.id}/transfer`, {
+                            preserveScroll: true,
+                            onSuccess: () => setTransferOpen(false),
+                        });
+                    }}
+                    className="flex flex-col gap-4"
+                >
+                    <Field invalid={Boolean(transferForm.errors.recipient_email)}>
+                        <FieldLabel htmlFor={`tr-email-${ticket.id}`}>Email Akun Penerima</FieldLabel>
+                        <Input
+                            id={`tr-email-${ticket.id}`}
+                            type="email"
+                            required
+                            value={transferForm.data.recipient_email}
+                            onChange={(e) => transferForm.setData('recipient_email', e.target.value)}
+                            placeholder="teman@mhs.unesa.ac.id"
+                        />
+                        <FieldDescription>Akun penerima harus sudah terdaftar di Nesavent.</FieldDescription>
+                        <FieldError message={transferForm.errors.recipient_email} />
+                    </Field>
+                    <Field invalid={Boolean(transferForm.errors.attendee_name)}>
+                        <FieldLabel htmlFor={`tr-name-${ticket.id}`}>Nama Peserta Baru</FieldLabel>
+                        <Input
+                            id={`tr-name-${ticket.id}`}
+                            required
+                            minLength={2}
+                            maxLength={120}
+                            value={transferForm.data.attendee_name}
+                            onChange={(e) => transferForm.setData('attendee_name', e.target.value)}
+                        />
+                        <FieldError message={transferForm.errors.attendee_name} />
+                    </Field>
+                    <Field invalid={Boolean(transferForm.errors.attendee_nim)}>
+                        <FieldLabel htmlFor={`tr-nim-${ticket.id}`}>NIM Peserta Baru (Opsional)</FieldLabel>
+                        <Input
+                            id={`tr-nim-${ticket.id}`}
+                            value={transferForm.data.attendee_nim}
+                            onChange={(e) => transferForm.setData('attendee_nim', e.target.value)}
+                            placeholder="Contoh: 23051204001"
+                        />
+                        <FieldError message={transferForm.errors.attendee_nim} />
+                    </Field>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setTransferOpen(false)}>
+                            Batal
+                        </Button>
+                        <Button type="submit" variant="gold" disabled={transferForm.processing}>
+                            Alihkan Tiket Sekarang
+                        </Button>
+                    </div>
+                </form>
             </Dialog>
         </>
     );

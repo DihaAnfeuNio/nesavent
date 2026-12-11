@@ -151,6 +151,7 @@ impl_domain_enum!(AudienceType {
 pub enum OrgType {
     Ukm,
     Bem,
+    Dpm,
     Hima,
     Fakultas,
     Komunitas,
@@ -159,7 +160,8 @@ pub enum OrgType {
 impl_domain_enum!(OrgType {
     Ukm => ("ukm", "UKM (Unit Kegiatan Mahasiswa)"),
     Bem => ("bem", "BEM (Badan Eksekutif Mahasiswa)"),
-    Hima => ("hima", "HIMA (Himpunan Mahasiswa)"),
+    Dpm => ("dpm", "DPM (Dewan Perwakilan Mahasiswa)"),
+    Hima => ("hima", "HMP (Himpunan Mahasiswa Prodi)"),
     Fakultas => ("fakultas", "Fakultas / Prodi"),
     Komunitas => ("komunitas", "Komunitas Kampus"),
 });
@@ -290,6 +292,38 @@ pub enum PromoDiscountType {
 impl_domain_enum!(PromoDiscountType {
     FixedIdr => ("fixed_idr", "Potongan Nominal (Rp)"),
     Percent => ("percent", "Persentase (%)"),
+});
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum PayoutStatus {
+    #[default]
+    Pending,
+    Approved,
+    Paid,
+    Rejected,
+}
+
+impl_domain_enum!(PayoutStatus {
+    Pending => ("pending", "Menunggu Verifikasi"),
+    Approved => ("approved", "Disetujui Admin"),
+    Paid => ("paid", "Sudah Ditransfer"),
+    Rejected => ("rejected", "Ditolak"),
+});
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum RefundStatus {
+    #[default]
+    Pending,
+    Approved,
+    Rejected,
+}
+
+impl_domain_enum!(RefundStatus {
+    Pending => ("pending", "Menunggu Persetujuan"),
+    Approved => ("approved", "Disetujui"),
+    Rejected => ("rejected", "Ditolak"),
 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

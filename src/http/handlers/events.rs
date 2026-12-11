@@ -45,6 +45,7 @@ pub struct PublicOrganizerSummary {
     pub org_type: OrgType,
     pub faculty: Option<Faculty>,
     pub campus_location: CampusLocation,
+    pub logo_path: Option<String>,
     pub status: OrganizerStatus,
 }
 
@@ -57,6 +58,7 @@ impl From<&Organizer> for PublicOrganizerSummary {
             org_type: org.org_type,
             faculty: org.faculty,
             campus_location: org.campus_location,
+            logo_path: org.logo_path.clone(),
             status: org.status,
         }
     }
@@ -279,10 +281,22 @@ pub async fn home(request: Request) -> laravel::Result<Page> {
         })
         .collect();
 
+    let featured_lookup: std::collections::HashMap<i64, (bool, Option<i64>)> = approved_events
+        .iter()
+        .map(|ev| (ev.id, (ev.is_featured, ev.featured_rank)))
+        .collect();
+
     let mut banner_candidates = cards.clone();
     banner_candidates.sort_by_key(|card| {
+        let (is_featured, featured_rank) = featured_lookup.get(&card.id).copied().unwrap_or((false, None));
         let has_poster = card.poster_path.as_deref().is_some_and(|path| !path.trim().is_empty());
-        (!has_poster, card.start_at, std::cmp::Reverse(card.id))
+        (
+            !is_featured,
+            featured_rank.unwrap_or(i64::MAX),
+            !has_poster,
+            card.start_at,
+            std::cmp::Reverse(card.id),
+        )
     });
     let featured_banners: Vec<PublicEventCard> = banner_candidates.into_iter().take(4).collect();
 

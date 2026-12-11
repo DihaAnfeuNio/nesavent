@@ -36,8 +36,8 @@ export default function About() {
                     </CardHeader>
                     <CardContent className="text-sm leading-relaxed text-amber-950/90">
                         Nesavent bukan situs resmi dan tidak berafiliasi secara kelembagaan dengan Universitas Negeri
-                        Surabaya (UNESA). Seluruh kegiatan dipublikasikan oleh masing-masing UKM, BEM, HIMA, fakultas,
-                        atau komunitas penyelenggara yang terdaftar.
+                        Surabaya (UNESA). Seluruh kegiatan dipublikasikan oleh masing-masing UKM, BEM, DPM, HMP,
+                        fakultas, atau komunitas penyelenggara yang terdaftar.
                     </CardContent>
                 </Card>
 

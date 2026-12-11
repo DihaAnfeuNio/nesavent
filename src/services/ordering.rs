@@ -125,7 +125,7 @@ fn normalize_attendees(quantity: i64, attendees: Vec<OrderAttendee>) -> Result<V
     Ok(normalized)
 }
 
-async fn dispatch_waitlist_notifications(released_tiers: Vec<(i64, i64)>) {
+pub(crate) async fn dispatch_waitlist_notifications(released_tiers: Vec<(i64, i64)>) {
     let unique: BTreeSet<(i64, i64)> = released_tiers.into_iter().collect();
     for (event_id, ticket_tier_id) in unique {
         if let Err(err) = (NotifyWaitlistJob {
@@ -140,7 +140,7 @@ async fn dispatch_waitlist_notifications(released_tiers: Vec<(i64, i64)>) {
     }
 }
 
-async fn dispatch_tier_quota_updates(tiers: impl IntoIterator<Item = (i64, i64)>) {
+pub(crate) async fn dispatch_tier_quota_updates(tiers: impl IntoIterator<Item = (i64, i64)>) {
     let unique: BTreeSet<(i64, i64)> = tiers.into_iter().collect();
     for (event_id, tier_id) in unique {
         match TicketTier::find(tier_id).await {

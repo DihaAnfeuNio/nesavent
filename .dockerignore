@@ -1,0 +1,12 @@
+.git
+.gitignore
+.worktrees
+node_modules
+target
+storage/app/database.sqlite*
+storage/app/public/posters/*
+storage/app/public/certificates/*
+storage/app/public/organizers/*
+storage/logs/*
+.env
+!.env.example

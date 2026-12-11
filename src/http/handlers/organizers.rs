@@ -29,6 +29,7 @@ pub struct PublicOrganizerDirectoryItem {
     pub org_type: OrgType,
     pub faculty: Option<Faculty>,
     pub campus_location: CampusLocation,
+    pub logo_path: Option<String>,
     pub description: String,
     pub upcoming_event_count: usize,
     pub total_event_count: usize,
@@ -91,6 +92,7 @@ pub async fn index(Query(filters): Query<OrganizerDirectoryFilters>) -> laravel:
             org_type: org.org_type,
             faculty: org.faculty,
             campus_location: org.campus_location,
+            logo_path: org.logo_path.clone(),
             description: trimmed_meta_description(&org.description, ""),
             upcoming_event_count,
             total_event_count,
@@ -107,7 +109,7 @@ pub async fn index(Query(filters): Query<OrganizerDirectoryFilters>) -> laravel:
         Head::new()
             .title("Direktori Penyelenggara")
             .description(
-                "Jelajahi UKM, BEM, HIMA, fakultas, dan komunitas mahasiswa terverifikasi di lingkungan UNESA.",
+                "Jelajahi UKM, BEM, DPM, HMP, fakultas, dan komunitas mahasiswa terverifikasi di lingkungan UNESA.",
             )
             .og_type(OgType::Website),
     );
@@ -133,6 +135,7 @@ pub struct PublicOrganizerProfile {
     pub campus_location: CampusLocation,
     pub description: String,
     pub contact_info: String,
+    pub logo_path: Option<String>,
     pub status: OrganizerStatus,
 }
 
@@ -147,6 +150,7 @@ impl From<&Organizer> for PublicOrganizerProfile {
             campus_location: org.campus_location,
             description: org.description.clone(),
             contact_info: org.contact_info.clone(),
+            logo_path: org.logo_path.clone(),
             status: org.status,
         }
     }

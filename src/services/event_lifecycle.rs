@@ -146,27 +146,36 @@ pub fn poster_content_type(filename: &str) -> Option<&'static str> {
     }
 }
 
-/// Validates image format (`jpg`/`png`/`webp`) and size (<= 2 MB) and stores it on the `public` disk.
-pub async fn validate_and_store_poster(file: &UploadedFile) -> Result<String, UploadError> {
+async fn validate_and_store_image_into(file: &UploadedFile, dir: &str, label: &str) -> Result<String, UploadError> {
     let bytes = file.bytes().await?;
     if bytes.is_empty() {
-        return Err(UploadError::InvalidPoster("File poster tidak boleh kosong.".into()));
+        return Err(UploadError::InvalidPoster(format!("File {label} tidak boleh kosong.")));
     }
     if bytes.len() > MAX_POSTER_BYTES {
-        return Err(UploadError::InvalidPoster("Ukuran poster maksimal 2 MB.".into()));
+        return Err(UploadError::InvalidPoster(format!("Ukuran {label} maksimal 2 MB.")));
     }
 
     let Some(kind) = detect_poster_kind(&bytes) else {
-        return Err(UploadError::InvalidPoster(
-            "Format poster harus berupa gambar JPG, PNG, atau WebP.".into(),
-        ));
+        return Err(UploadError::InvalidPoster(format!(
+            "Format {label} harus berupa gambar JPG, PNG, atau WebP."
+        )));
     };
 
     let filename = format!("{}.{}", laravel::str::uuid7(), kind.ext());
-    let path = format!("posters/{filename}");
+    let path = format!("{dir}/{filename}");
     storage::disk("public")?.put(&path, bytes).await?;
 
     Ok(path)
+}
+
+/// Validates image format (`jpg`/`png`/`webp`) and size (<= 2 MB) and stores it on the `public` disk.
+pub async fn validate_and_store_poster(file: &UploadedFile) -> Result<String, UploadError> {
+    validate_and_store_image_into(file, "posters", "poster").await
+}
+
+/// Validates organizer logo image (`jpg`/`png`/`webp`, <= 2 MB) and stores it under `organizers/`.
+pub async fn validate_and_store_organizer_logo(file: &UploadedFile) -> Result<String, UploadError> {
+    validate_and_store_image_into(file, "organizers", "logo organisasi").await
 }
 
 /// Parses `(width, height, components)` from JPEG SOF markers without external image crates.

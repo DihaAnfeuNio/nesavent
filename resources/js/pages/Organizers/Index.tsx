@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { AppLayout } from '@/layouts/AppLayout';
-import { CAMPUS_SHORT_LABELS, FACULTY_LABELS, ORG_TYPE_LABELS, groupFacultyOptions } from '@/lib/format';
+import { CAMPUS_SHORT_LABELS, FACULTY_LABELS, ORG_TYPE_LABELS, groupFacultyOptions, posterUrl } from '@/lib/format';
 import type {
     CampusLocation,
     Faculty,
@@ -168,7 +168,7 @@ export default function Index({
                                 <Input
                                     value={q}
                                     onChange={(e) => setQ(e.target.value)}
-                                    placeholder="Cari UKM, BEM, HIMA, atau komunitas..."
+                                    placeholder="Cari UKM, BEM, DPM, HMP, atau komunitas..."
                                     aria-label="Cari penyelenggara UNESA"
                                     className="h-11 bg-card pr-10 pl-9"
                                 />
@@ -398,12 +398,22 @@ export default function Index({
                                         <Card className="flex h-full flex-col justify-between border-border/90 transition-all duration-150 group-hover:-translate-y-0.5 group-hover:border-primary/40 group-hover:shadow-md">
                                             <CardHeader className="gap-3 pb-3">
                                                 <div className="flex items-start gap-3">
-                                                    <div
-                                                        aria-hidden="true"
-                                                        className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-unesa-navy text-sm font-extrabold tracking-tight text-white"
-                                                    >
-                                                        {getOrganizerMonogram(org.name)}
-                                                    </div>
+                                                    {posterUrl(org.logo_path) ? (
+                                                        <img
+                                                            src={posterUrl(org.logo_path) ?? undefined}
+                                                            alt={`Logo ${org.name}`}
+                                                            width={44}
+                                                            height={44}
+                                                            className="size-11 shrink-0 rounded-lg border border-border object-cover"
+                                                        />
+                                                    ) : (
+                                                        <div
+                                                            aria-hidden="true"
+                                                            className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-unesa-navy text-sm font-extrabold tracking-tight text-white"
+                                                        >
+                                                            {getOrganizerMonogram(org.name)}
+                                                        </div>
+                                                    )}
                                                     <div className="min-w-0 flex-1">
                                                         <div className="relative z-10 flex flex-wrap items-center gap-1.5">
                                                             <button

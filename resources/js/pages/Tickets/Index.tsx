@@ -1,25 +1,39 @@
-import { Link } from '@inertiajs/react';
-import { Bookmark, Clock, Compass, QrCode, Ticket, WifiOff } from 'lucide-react';
+import { Link, useForm } from '@inertiajs/react';
+import { Bookmark, Clock, Compass, FileText, QrCode, Receipt, RotateCcw, Ticket, WifiOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { buttonVariants } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { OrderStatusBadge } from '@/components/unesa/CampusBadge';
 import { TicketQrCard } from '@/components/unesa/TicketQrCard';
 import { AppLayout } from '@/layouts/AppLayout';
 import { formatDateTimeId, formatRupiah } from '@/lib/format';
-import type { MyTicketItem, PendingOrderSummary } from '@/types/nesavent';
+import type { MyTicketItem, OrderHistoryItem, PendingOrderSummary } from '@/types/nesavent';
 
 const OFFLINE_TICKETS_STORAGE_KEY = 'nesavent_offline_tickets_v1';
 
 export default function Index({
     tickets,
     pending_orders,
+    order_history = [],
 }: {
     tickets: MyTicketItem[];
     pending_orders: PendingOrderSummary[];
+    order_history?: OrderHistoryItem[];
 }) {
     const [isOnline, setIsOnline] = useState(true);
     const [cachedTickets, setCachedTickets] = useState<MyTicketItem[]>(tickets);
+    const [refundTarget, setRefundTarget] = useState<OrderHistoryItem | null>(null);
+
+    const refundForm = useForm({
+        reason: '',
+        bank_destination: '',
+    });
 
     useEffect(() => {
         if (typeof window === 'undefined') return;
@@ -150,7 +164,161 @@ export default function Index({
                         </div>
                     )}
                 </section>
+
+                {order_history.length > 0 && (
+                    <section aria-label="Riwayat pesanan dan kuitansi" className="flex flex-col gap-4">
+                        <h2 className="flex items-center gap-2 text-base font-bold text-foreground">
+                            <Receipt className="size-4 text-primary" aria-hidden="true" />
+                            Riwayat Pesanan &amp; Kuitansi ({order_history.length})
+                        </h2>
+                        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                            {order_history.map((ord) => (
+                                <Card key={ord.id} className="border-border/90">
+                                    <CardHeader className="pb-2.5">
+                                        <div className="flex flex-wrap items-start justify-between gap-2">
+                                            <div>
+                                                <p className="font-mono text-xs font-bold text-primary">
+                                                    {ord.order_code}
+                                                </p>
+                                                <CardTitle className="mt-0.5 text-base">{ord.event_title}</CardTitle>
+                                                <CardDescription>
+                                                    {ord.tier_name} · {ord.quantity} tiket ·{' '}
+                                                    <strong className="text-foreground">
+                                                        {formatRupiah(ord.total_idr)}
+                                                    </strong>
+                                                </CardDescription>
+                                            </div>
+                                            <OrderStatusBadge status={ord.status} />
+                                        </div>
+                                    </CardHeader>
+                                    <CardContent className="flex flex-col gap-3">
+                                        <p className="text-xs text-muted-foreground">
+                                            Dibuat {formatDateTimeId(ord.created_at)}
+                                            {ord.paid_at ? ` · Lunas ${formatDateTimeId(ord.paid_at)}` : ''}
+                                        </p>
+
+                                        {ord.refund_status && (
+                                            <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="font-semibold text-foreground">Status Refund</span>
+                                                    <Badge
+                                                        variant={
+                                                            ord.refund_status === 'approved'
+                                                                ? 'success'
+                                                                : ord.refund_status === 'rejected'
+                                                                  ? 'destructive'
+                                                                  : 'warning'
+                                                        }
+                                                    >
+                                                        {ord.refund_status === 'approved'
+                                                            ? 'Disetujui'
+                                                            : ord.refund_status === 'rejected'
+                                                              ? 'Ditolak'
+                                                              : 'Menunggu Persetujuan'}
+                                                    </Badge>
+                                                </div>
+                                                {ord.refund_review_note && (
+                                                    <p className="mt-1 text-muted-foreground">
+                                                        Catatan panitia: {ord.refund_review_note}
+                                                    </p>
+                                                )}
+                                            </div>
+                                        )}
+
+                                        {(ord.can_download_receipt || ord.can_request_refund) && (
+                                            <div className="flex flex-wrap gap-2">
+                                                {ord.can_download_receipt && (
+                                                    <a
+                                                        href={`/orders/${ord.order_code}/receipt.pdf`}
+                                                        download={`kuitansi-${ord.order_code}.pdf`}
+                                                        className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                                                    >
+                                                        <FileText data-icon="inline-start" aria-hidden="true" />
+                                                        Unduh Kuitansi (PDF)
+                                                    </a>
+                                                )}
+                                                {ord.can_request_refund && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => {
+                                                            refundForm.reset();
+                                                            refundForm.clearErrors();
+                                                            setRefundTarget(ord);
+                                                        }}
+                                                    >
+                                                        <RotateCcw data-icon="inline-start" aria-hidden="true" />
+                                                        Ajukan Refund
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        )}
+                                    </CardContent>
+                                </Card>
+                            ))}
+                        </div>
+                    </section>
+                )}
             </div>
+
+            <Dialog open={refundTarget !== null} onOpenChange={(open) => !open && setRefundTarget(null)}>
+                <DialogHeader>
+                    <DialogTitle>Ajukan Refund Pesanan</DialogTitle>
+                    <DialogDescription>
+                        Permohonan refund untuk pesanan <strong>{refundTarget?.order_code}</strong> sebesar{' '}
+                        <strong>{refundTarget ? formatRupiah(refundTarget.total_idr) : ''}</strong> akan ditinjau oleh
+                        panitia.
+                    </DialogDescription>
+                </DialogHeader>
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!refundTarget) return;
+                        refundForm.post(`/orders/${refundTarget.order_code}/refund`, {
+                            preserveScroll: true,
+                            onSuccess: () => setRefundTarget(null),
+                        });
+                    }}
+                    className="flex flex-col gap-4"
+                >
+                    <Field invalid={Boolean(refundForm.errors.bank_destination)}>
+                        <FieldLabel htmlFor="refund-bank">Rekening / E-Wallet Tujuan Pengembalian</FieldLabel>
+                        <Input
+                            id="refund-bank"
+                            required
+                            minLength={5}
+                            maxLength={200}
+                            value={refundForm.data.bank_destination}
+                            onChange={(e) => refundForm.setData('bank_destination', e.target.value)}
+                            placeholder="Contoh: BCA 1234567890 a.n. Nama Anda"
+                        />
+                        <FieldError message={refundForm.errors.bank_destination} />
+                    </Field>
+                    <Field invalid={Boolean(refundForm.errors.reason)}>
+                        <FieldLabel htmlFor="refund-reason">Alasan Pengajuan Refund</FieldLabel>
+                        <Textarea
+                            id="refund-reason"
+                            required
+                            minLength={10}
+                            maxLength={1000}
+                            rows={3}
+                            value={refundForm.data.reason}
+                            onChange={(e) => refundForm.setData('reason', e.target.value)}
+                            placeholder="Jelaskan alasan pembatalan sebelum acara dimulai..."
+                        />
+                        <FieldError message={refundForm.errors.reason} />
+                    </Field>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setRefundTarget(null)}>
+                            Batal
+                        </Button>
+                        <Button type="submit" variant="destructive" disabled={refundForm.processing}>
+                            Kirim Pengajuan Refund
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
         </AppLayout>
     );
 }

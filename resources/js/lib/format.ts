@@ -100,7 +100,8 @@ export const AUDIENCE_LABELS: Record<AudienceType, string> = {
 export const ORG_TYPE_LABELS: Record<OrgType, string> = {
     ukm: 'UKM',
     bem: 'BEM',
-    hima: 'HIMA',
+    dpm: 'DPM',
+    hima: 'HMP',
     fakultas: 'Fakultas / Prodi',
     komunitas: 'Komunitas Kampus',
 };

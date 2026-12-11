@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CalendarPlus, LayoutDashboard, ShieldCheck, Users } from 'lucide-react';
+import { Building2, CalendarPlus, LayoutDashboard, ShieldCheck, Users } from 'lucide-react';
 import { AppLayout } from '@/layouts/AppLayout';
 import { cn } from '@/lib/utils';
 import type { SharedPageProps } from '@/types/nesavent';
@@ -54,6 +54,16 @@ export function DashboardLayout({
                                 label: 'Tim Panitia',
                                 icon: Users,
                                 active: currentUrl.startsWith('/organizer/team'),
+                            },
+                        ]
+                      : []),
+                  ...(canManageTeam && organizer?.status === 'approved'
+                      ? [
+                            {
+                                href: '/organizer/profile',
+                                label: 'Profil Organisasi',
+                                icon: Building2,
+                                active: currentUrl.startsWith('/organizer/profile'),
                             },
                         ]
                       : []),

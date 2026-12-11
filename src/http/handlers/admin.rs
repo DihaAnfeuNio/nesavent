@@ -1,12 +1,15 @@
 use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
+use laravel::mail::{self, Message};
+use laravel::model::update;
 use laravel::prelude::*;
+use laravel::time::Timestamp;
 use laravel::validation::ValidRequest;
 use serde::Serialize;
 
-use crate::domain::unesa::{EventStatus, OrderStatus, OrganizerStatus};
+use crate::domain::unesa::{EventStatus, OrderStatus, OrganizerStatus, PayoutStatus};
 use crate::events::OrganizerStatusChanged;
-use crate::models::{AuditLog, Event, Order, Organizer, User};
+use crate::models::{AuditLog, Event, Order, Organizer, PayoutRequest, User};
 use crate::policies::AdminPolicy;
 use crate::services::audit;
 use crate::services::db_tx::with_write_tx;
@@ -21,6 +24,58 @@ pub struct RejectOrganizerInput {
     pub rejection_reason: String,
 }
 
+#[laravel::input]
+#[validate(authorize(AdminPolicy::access))]
+pub struct ToggleFeaturedInput {
+    #[serde(default)]
+    pub is_featured: bool,
+    pub featured_rank: Option<i64>,
+}
+
+#[laravel::input]
+#[validate(authorize(AdminPolicy::access))]
+pub struct MarkPayoutPaidInput {
+    #[validate(
+        required.message("Nomor referensi transfer wajib diisi."),
+        min_length(3).message("Referensi transfer minimal 3 karakter."),
+        max_length(120).message("Referensi transfer maksimal 120 karakter.")
+    )]
+    pub transfer_reference: String,
+}
+
+#[laravel::input]
+#[validate(authorize(AdminPolicy::access))]
+pub struct RejectPayoutInput {
+    #[validate(
+        required.message("Catatan penolakan payout wajib diisi."),
+        min_length(5).message("Catatan penolakan minimal 5 karakter."),
+        max_length(500).message("Catatan penolakan maksimal 500 karakter.")
+    )]
+    pub admin_note: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AdminPayoutRowProp {
+    pub id: i64,
+    pub organizer_name: String,
+    pub organizer_slug: String,
+    pub event_title: String,
+    pub event_slug: String,
+    pub requester_name: String,
+    pub gross_amount_idr: i64,
+    pub platform_fee_idr: i64,
+    pub net_amount_idr: i64,
+    pub bank_name: String,
+    pub account_number: String,
+    pub account_holder: String,
+    pub notes: Option<String>,
+    pub status: PayoutStatus,
+    pub admin_note: Option<String>,
+    pub transfer_reference: Option<String>,
+    pub paid_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+}
+
 #[derive(Clone, Debug, Serialize)]
 struct AdminPlatformStats {
     total_organizers: usize,
@@ -31,6 +86,7 @@ struct AdminPlatformStats {
     published_events: usize,
     total_tickets_sold: i64,
     total_revenue_idr: i64,
+    pending_payouts: usize,
 }
 
 /// Renders the platform admin moderation dashboard with eager-loaded organizers and events.
@@ -57,6 +113,39 @@ pub async fn dashboard(Authenticated(admin): Authenticated<User>) -> laravel::Re
         .await?
         .unwrap_or(0);
 
+    let raw_payouts = PayoutRequest::query()
+        .with((PayoutRequest::organizer, PayoutRequest::event, PayoutRequest::requester))
+        .order_by(PayoutRequest::id.desc())
+        .get()
+        .await?;
+    let payout_requests: Vec<AdminPayoutRowProp> = raw_payouts
+        .into_iter()
+        .map(|pr| AdminPayoutRowProp {
+            id: pr.id,
+            organizer_name: pr.organizer.name.clone(),
+            organizer_slug: pr.organizer.slug.clone(),
+            event_title: pr.event.title.clone(),
+            event_slug: pr.event.slug.clone(),
+            requester_name: pr.requester.name.clone(),
+            gross_amount_idr: pr.gross_amount_idr,
+            platform_fee_idr: pr.platform_fee_idr,
+            net_amount_idr: pr.net_amount_idr,
+            bank_name: pr.bank_name,
+            account_number: pr.account_number,
+            account_holder: pr.account_holder,
+            notes: pr.notes,
+            status: pr.status,
+            admin_note: pr.admin_note,
+            transfer_reference: pr.transfer_reference,
+            paid_at: pr.paid_at,
+            created_at: pr.created_at,
+        })
+        .collect();
+    let pending_payouts = payout_requests
+        .iter()
+        .filter(|p| matches!(p.status, PayoutStatus::Pending | PayoutStatus::Approved))
+        .count();
+
     let stats = AdminPlatformStats {
         total_organizers: organizers.len(),
         pending_organizers: organizers
@@ -82,6 +171,7 @@ pub async fn dashboard(Authenticated(admin): Authenticated<User>) -> laravel::Re
             .map(|tier| tier.sold_count)
             .sum(),
         total_revenue_idr,
+        pending_payouts,
     };
 
     let audit_logs = AuditLog::query()
@@ -99,6 +189,7 @@ pub async fn dashboard(Authenticated(admin): Authenticated<User>) -> laravel::Re
             events,
             stats,
             audit_logs,
+            payout_requests,
         },
     ))
 }
@@ -363,4 +454,309 @@ pub async fn unsuspend(
     inertia::flash("toast", "Akun organizer berhasil diaktifkan kembali.")?;
 
     Ok(Redirect::to("/admin"))
+}
+
+/// Curates homepage banner featuring status and priority rank for an event (`POST /admin/events/{event}/feature`).
+pub async fn toggle_featured(
+    Authenticated(admin): Authenticated<User>,
+    mut event: Event,
+    input: ValidRequest<ToggleFeaturedInput>,
+) -> laravel::Result<Redirect> {
+    admin.authorize(AdminPolicy::access, ()).await?;
+    let (form, request) = input.into_parts();
+    let featured_rank = if form.is_featured {
+        form.featured_rank.map(|r| r.clamp(1, 999))
+    } else {
+        None
+    };
+
+    update!(event {
+        is_featured: form.is_featured,
+        featured_rank,
+    })
+    .await?;
+
+    let ip = request.ip().to_string();
+    let _ = audit::record(
+        Some(admin.id),
+        "event.feature_updated",
+        "event",
+        event.id,
+        serde_json::json!({
+            "event_slug": event.slug,
+            "is_featured": event.is_featured,
+            "featured_rank": event.featured_rank,
+        }),
+        Some(ip.as_str()),
+    )
+    .await;
+
+    inertia::flash(
+        "toast",
+        if event.is_featured {
+            "Event disorot pada banner beranda."
+        } else {
+            "Sorotan banner beranda untuk event dihapus."
+        },
+    )?;
+
+    Ok(Redirect::to("/admin"))
+}
+
+/// Approves a pending organizer payout request (`POST /admin/payouts/{payout}/approve`).
+pub async fn approve_payout(
+    Authenticated(admin): Authenticated<User>,
+    payout: PayoutRequest,
+    request: Request,
+) -> laravel::Result<Redirect> {
+    admin.authorize(AdminPolicy::access, ()).await?;
+
+    let ip = request.ip().to_string();
+    let now = laravel::now().timestamp();
+    let payout_id = payout.id;
+
+    let res = with_write_tx::<(), ModerationError, _, _>(|| {
+        let ip = ip.clone();
+        async move {
+            #[derive(db::FromRow)]
+            struct StatusRow {
+                status: String,
+            }
+            let status: Option<StatusRow> = db::table("payout_requests")
+                .select(["status"])
+                .filter(col("id").eq(payout_id))
+                .lock_for_update()
+                .first()
+                .await?;
+            let Some(row) = status else {
+                return Err(ModerationError::NotFound);
+            };
+            if row.status != PayoutStatus::Pending.as_str() {
+                return Err(ModerationError::Validation(
+                    "Hanya pengajuan pencairan menunggu verifikasi yang dapat disetujui.",
+                ));
+            }
+            let approved_str = PayoutStatus::Approved.as_str();
+            let admin_id = admin.id;
+            db::query!(
+                "UPDATE payout_requests \
+                 SET status = {approved_str}, reviewed_by_user_id = {admin_id}, updated_at = {now} \
+                 WHERE id = {payout_id} AND status = 'pending'"
+            )
+            .update()
+            .await?;
+
+            audit::record_in_tx(
+                Some(admin.id),
+                "payout.approved",
+                "payout_request",
+                payout_id,
+                serde_json::json!({ "amount_idr": payout.net_amount_idr }),
+                Some(&ip),
+            )
+            .await?;
+
+            Ok(())
+        }
+    })
+    .await;
+
+    match res {
+        Ok(()) => {
+            inertia::flash("toast", "Pengajuan pencairan dana disetujui dan siap ditransfer.")?;
+            Ok(Redirect::to("/admin"))
+        }
+        Err(ModerationError::Validation(msg)) => laravel::validation::invalid!(status => msg),
+        Err(ModerationError::NotFound) => Err(laravel::abort(404)),
+        Err(ModerationError::Internal(err)) => Err(err),
+    }
+}
+
+/// Marks an approved/pending payout request as paid with bank transfer reference (`POST /admin/payouts/{payout}/mark-paid`).
+pub async fn mark_payout_paid(
+    Authenticated(admin): Authenticated<User>,
+    mut payout: PayoutRequest,
+    input: ValidRequest<MarkPayoutPaidInput>,
+) -> laravel::Result<Redirect> {
+    admin.authorize(AdminPolicy::access, ()).await?;
+    payout.load((PayoutRequest::organizer, PayoutRequest::event)).await?;
+
+    let (form, request) = input.into_parts();
+    let transfer_ref = form.transfer_reference.trim().to_string();
+    let ip = request.ip().to_string();
+    let now = laravel::now().timestamp();
+    let payout_id = payout.id;
+
+    let res = with_write_tx::<(), ModerationError, _, _>(|| {
+        let transfer_ref = transfer_ref.clone();
+        let ip = ip.clone();
+        async move {
+            #[derive(db::FromRow)]
+            struct StatusRow {
+                status: String,
+            }
+            let status: Option<StatusRow> = db::table("payout_requests")
+                .select(["status"])
+                .filter(col("id").eq(payout_id))
+                .lock_for_update()
+                .first()
+                .await?;
+            let Some(row) = status else {
+                return Err(ModerationError::NotFound);
+            };
+            if row.status != PayoutStatus::Pending.as_str() && row.status != PayoutStatus::Approved.as_str() {
+                return Err(ModerationError::Validation(
+                    "Pengajuan pencairan ini sudah selesai atau ditolak.",
+                ));
+            }
+            let paid_str = PayoutStatus::Paid.as_str();
+            let admin_id = admin.id;
+            db::query!(
+                "UPDATE payout_requests \
+                 SET status = {paid_str}, reviewed_by_user_id = {admin_id}, transfer_reference = {transfer_ref}, \
+                     paid_at = {now}, updated_at = {now} \
+                 WHERE id = {payout_id} AND status IN ('pending', 'approved')"
+            )
+            .update()
+            .await?;
+
+            audit::record_in_tx(
+                Some(admin_id),
+                "payout.paid",
+                "payout_request",
+                payout_id,
+                serde_json::json!({
+                    "amount_idr": payout.net_amount_idr,
+                    "transfer_reference": transfer_ref,
+                }),
+                Some(&ip),
+            )
+            .await?;
+
+            Ok(())
+        }
+    })
+    .await;
+
+    match res {
+        Ok(()) => {
+            if let Ok(Some(owner)) = User::find(payout.organizer.user_id).await {
+                let _ = mail::to(&owner)
+                    .send(
+                        Message::new()
+                            .subject(format!("[Nesavent] Dana Pencairan Sudah Ditransfer - {}", payout.event.title))
+                            .text(format!(
+                                "Halo {},\n\n\
+                                Pencairan dana event {} sebesar Rp {} ke rekening {} ({}) sudah ditransfer dengan nomor referensi: {}.\n\n\
+                                Terima kasih.",
+                                owner.name,
+                                payout.event.title,
+                                payout.net_amount_idr,
+                                payout.bank_name,
+                                payout.account_number,
+                                transfer_ref
+                            )),
+                    )
+                    .await;
+            }
+            inertia::flash("toast", "Pencairan dana ditandai sudah ditransfer.")?;
+            Ok(Redirect::to("/admin"))
+        }
+        Err(ModerationError::Validation(msg)) => laravel::validation::invalid!(transfer_reference => msg),
+        Err(ModerationError::NotFound) => Err(laravel::abort(404)),
+        Err(ModerationError::Internal(err)) => Err(err),
+    }
+}
+
+/// Rejects an organizer payout request with an admin explanation (`POST /admin/payouts/{payout}/reject`).
+pub async fn reject_payout(
+    Authenticated(admin): Authenticated<User>,
+    mut payout: PayoutRequest,
+    input: ValidRequest<RejectPayoutInput>,
+) -> laravel::Result<Redirect> {
+    admin.authorize(AdminPolicy::access, ()).await?;
+    payout.load((PayoutRequest::organizer, PayoutRequest::event)).await?;
+
+    let (form, request) = input.into_parts();
+    let admin_note = form.admin_note.trim().to_string();
+    let ip = request.ip().to_string();
+    let now = laravel::now().timestamp();
+    let payout_id = payout.id;
+
+    let res = with_write_tx::<(), ModerationError, _, _>(|| {
+        let admin_note = admin_note.clone();
+        let ip = ip.clone();
+        async move {
+            #[derive(db::FromRow)]
+            struct StatusRow {
+                status: String,
+            }
+            let status: Option<StatusRow> = db::table("payout_requests")
+                .select(["status"])
+                .filter(col("id").eq(payout_id))
+                .lock_for_update()
+                .first()
+                .await?;
+            let Some(row) = status else {
+                return Err(ModerationError::NotFound);
+            };
+            if row.status != PayoutStatus::Pending.as_str() && row.status != PayoutStatus::Approved.as_str() {
+                return Err(ModerationError::Validation(
+                    "Pengajuan pencairan ini sudah selesai atau ditolak.",
+                ));
+            }
+            let rejected_str = PayoutStatus::Rejected.as_str();
+            let admin_id = admin.id;
+            db::query!(
+                "UPDATE payout_requests \
+                 SET status = {rejected_str}, reviewed_by_user_id = {admin_id}, admin_note = {admin_note}, updated_at = {now} \
+                 WHERE id = {payout_id} AND status IN ('pending', 'approved')"
+            )
+            .update()
+            .await?;
+
+            audit::record_in_tx(
+                Some(admin_id),
+                "payout.rejected",
+                "payout_request",
+                payout_id,
+                serde_json::json!({
+                    "amount_idr": payout.net_amount_idr,
+                    "admin_note": admin_note,
+                }),
+                Some(&ip),
+            )
+            .await?;
+
+            Ok(())
+        }
+    })
+    .await;
+
+    match res {
+        Ok(()) => {
+            if let Ok(Some(owner)) = User::find(payout.organizer.user_id).await {
+                let _ = mail::to(&owner)
+                    .send(
+                        Message::new()
+                            .subject(format!(
+                                "[Nesavent] Pengajuan Pencairan Ditolak - {}",
+                                payout.event.title
+                            ))
+                            .text(format!(
+                                "Halo {},\n\n\
+                                Pengajuan pencairan dana event {} ditolak oleh admin dengan catatan:\n{}\n\n\
+                                Anda dapat mengajukan ulang setelah memperbaiki rincian rekening atau nominal.",
+                                owner.name, payout.event.title, admin_note
+                            )),
+                    )
+                    .await;
+            }
+            inertia::flash("toast", "Pengajuan pencairan dana ditolak.")?;
+            Ok(Redirect::to("/admin"))
+        }
+        Err(ModerationError::Validation(msg)) => laravel::validation::invalid!(admin_note => msg),
+        Err(ModerationError::NotFound) => Err(laravel::abort(404)),
+        Err(ModerationError::Internal(err)) => Err(err),
+    }
 }

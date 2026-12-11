@@ -7,7 +7,7 @@ pub async fn for_organizers() -> laravel::Result<Page> {
     head::merge(
         Head::new()
             .title("Untuk Panitia & Penyelenggara")
-            .description("Publikasikan agenda UKM, BEM, HIMA, fakultas, dan komunitas kampus UNESA dengan e-tiket QR dan check-in di Nesavent.")
+            .description("Publikasikan agenda UKM, BEM, DPM, HMP, fakultas, dan komunitas kampus UNESA dengan e-tiket QR dan check-in di Nesavent.")
             .og_type(OgType::Website),
     );
     Ok(inertia::render("Pages/ForOrganizers", json!({})))

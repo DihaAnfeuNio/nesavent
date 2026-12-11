@@ -1,0 +1,61 @@
+services:
+    postgres:
+        image: postgres:17-alpine
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: ${POSTGRES_DB:-nesavent}
+            POSTGRES_USER: ${POSTGRES_USER:-nesavent}
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-nesavent}']
+            interval: 5s
+            timeout: 5s
+            retries: 5
+        volumes:
+            - nesavent_pgdata:/var/lib/postgresql/data
+
+    redis:
+        image: redis:7-alpine
+        restart: unless-stopped
+        healthcheck:
+            test: ['CMD', 'redis-cli', 'ping']
+            interval: 5s
+            timeout: 5s
+            retries: 5
+        volumes:
+            - nesavent_redisdata:/data
+
+    app:
+        build:
+            context: .
+            dockerfile: Dockerfile
+        restart: unless-stopped
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        env_file:
+            - .env.production
+        volumes:
+            - nesavent_storage:/app/storage/app/public
+
+    caddy:
+        image: caddy:2-alpine
+        restart: unless-stopped
+        depends_on:
+            - app
+        ports:
+            - '80:80'
+            - '443:443'
+        volumes:
+            - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+            - caddy_data:/data
+            - caddy_config:/config
+
+volumes:
+    nesavent_pgdata:
+    nesavent_redisdata:
+    nesavent_storage:
+    caddy_data:
+    caddy_config:

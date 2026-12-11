@@ -61,7 +61,7 @@ export default function Error({ error }: Props) {
                         <div>
                             <DomainLink href="/" className={buttonVariants({ variant: 'gold' })}>
                                 <ArrowLeft className="size-4" />
-                                Kembali ke Katalog Event
+                                Kembali ke Beranda
                             </DomainLink>
                         </div>
                     </CardContent>

@@ -6,7 +6,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EventCard } from '@/components/unesa/EventCard';
 import { AppLayout } from '@/layouts/AppLayout';
-import { CAMPUS_LABELS, FACULTY_LABELS, ORG_TYPE_LABELS } from '@/lib/format';
+import { CAMPUS_LABELS, FACULTY_LABELS, ORG_TYPE_LABELS, posterUrl } from '@/lib/format';
 import type { PublicEventCard, PublicOrganizerProfile } from '@/types/nesavent';
 
 function getOrganizerMonogram(name: string): string {
@@ -65,12 +65,22 @@ export default function Show({
                     <Card className="border-t-4 border-t-unesa-navy shadow-xs lg:col-span-8">
                         <CardHeader className="gap-4">
                             <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-                                <div
-                                    aria-hidden="true"
-                                    className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-unesa-navy text-lg font-extrabold tracking-tight text-white shadow-2xs"
-                                >
-                                    {getOrganizerMonogram(organizer.name)}
-                                </div>
+                                {posterUrl(organizer.logo_path) ? (
+                                    <img
+                                        src={posterUrl(organizer.logo_path) ?? undefined}
+                                        alt={`Logo ${organizer.name}`}
+                                        width={56}
+                                        height={56}
+                                        className="size-14 shrink-0 rounded-xl border border-border object-cover shadow-2xs"
+                                    />
+                                ) : (
+                                    <div
+                                        aria-hidden="true"
+                                        className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-unesa-navy text-lg font-extrabold tracking-tight text-white shadow-2xs"
+                                    >
+                                        {getOrganizerMonogram(organizer.name)}
+                                    </div>
+                                )}
                                 <div className="min-w-0 flex-1">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <Link

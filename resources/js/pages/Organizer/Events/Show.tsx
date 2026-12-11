@@ -4,6 +4,7 @@ import {
     ArrowLeft,
     Award,
     Ban,
+    Banknote,
     BarChart3,
     CheckCircle2,
     Download,
@@ -12,13 +13,16 @@ import {
     Megaphone,
     Plus,
     QrCode,
+    RotateCcw,
     Rocket,
     Save,
+    Search,
     Send,
     Tag,
     Trash2,
+    Users,
 } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useMemo, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -33,12 +37,17 @@ import { AudienceBadge, CampusBadge, EventStatusBadge } from '@/components/unesa
 import { DashboardLayout } from '@/layouts/DashboardLayout';
 import { formatCompactDateTimeId, formatDateRangeId, formatRupiah, toDatetimeLocalValue } from '@/lib/format';
 import type {
+    CustomRegistrationField,
     EventAnalyticsProp,
     EventAnnouncementItem,
+    EventPayoutSummary,
+    OrganizerAttendeeRow,
     OrganizerEventModel,
     OrganizerMemberRole,
+    PayoutRequestItem,
     PromoCodeModel,
     PromoDiscountType,
+    RefundRequestRow,
     SharedPageProps,
     TicketTierModel,
 } from '@/types/nesavent';
@@ -50,18 +59,42 @@ function formatPromoDiscount(promo: PromoCodeModel): string {
     return formatRupiah(promo.discount_value);
 }
 
+const PAYOUT_STATUS_META: Record<
+    string,
+    { label: string; variant: 'warning' | 'secondary' | 'success' | 'destructive' }
+> = {
+    pending: { label: 'Menunggu Verifikasi', variant: 'warning' },
+    approved: { label: 'Disetujui Admin', variant: 'secondary' },
+    paid: { label: 'Sudah Ditransfer', variant: 'success' },
+    rejected: { label: 'Ditolak', variant: 'destructive' },
+};
+
+const REFUND_STATUS_META: Record<string, { label: string; variant: 'warning' | 'success' | 'destructive' }> = {
+    pending: { label: 'Menunggu Persetujuan', variant: 'warning' },
+    approved: { label: 'Disetujui', variant: 'success' },
+    rejected: { label: 'Ditolak', variant: 'destructive' },
+};
+
 export default function Show({
     event,
     member_role,
     is_suspended,
     announcements = [],
     analytics,
+    attendee_rows = [],
+    payout_requests = [],
+    payout_summary,
+    refund_requests = [],
 }: {
     event: OrganizerEventModel;
     member_role?: OrganizerMemberRole;
     is_suspended: boolean;
     announcements?: EventAnnouncementItem[];
     analytics?: EventAnalyticsProp;
+    attendee_rows?: OrganizerAttendeeRow[];
+    payout_requests?: PayoutRequestItem[];
+    payout_summary?: EventPayoutSummary;
+    refund_requests?: RefundRequestRow[];
 }) {
     const page = usePage<SharedPageProps>();
     const pageErrors = page.props.errors ?? {};
@@ -73,6 +106,41 @@ export default function Show({
     const [editingTier, setEditingTier] = useState<TicketTierModel | null>(null);
     const [editingPromo, setEditingPromo] = useState<PromoCodeModel | null>(null);
     const [busyPromoId, setBusyPromoId] = useState<number | null>(null);
+    const [attendeeSearch, setAttendeeSearch] = useState('');
+    const [rejectingRefund, setRejectingRefund] = useState<RefundRequestRow | null>(null);
+
+    const customFields: CustomRegistrationField[] = useMemo(() => {
+        if (!event.custom_fields_json) return [];
+        try {
+            const parsed = JSON.parse(event.custom_fields_json);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }, [event.custom_fields_json]);
+
+    const filteredAttendees = useMemo(() => {
+        const q = attendeeSearch.trim().toLowerCase();
+        if (!q) return attendee_rows;
+        return attendee_rows.filter(
+            (row) =>
+                row.attendee_name.toLowerCase().includes(q) ||
+                row.ticket_code.toLowerCase().includes(q) ||
+                (row.attendee_nim ?? '').toLowerCase().includes(q),
+        );
+    }, [attendee_rows, attendeeSearch]);
+
+    const payoutForm = useForm({
+        amount_idr: payout_summary?.available_idr ?? 0,
+        bank_name: '',
+        account_number: '',
+        account_holder: '',
+        notes: '',
+    });
+
+    const rejectRefundForm = useForm({
+        review_note: '',
+    });
 
     const tierForm = useForm({
         name: '',
@@ -1215,6 +1283,352 @@ export default function Show({
                         )}
                     </CardContent>
                 </Card>
+
+                <Card>
+                    <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <CardTitle className="flex items-center gap-2">
+                                <Users className="size-5 text-primary" aria-hidden="true" />
+                                Daftar Peserta &amp; Jawaban Kustom ({attendee_rows.length})
+                            </CardTitle>
+                            <CardDescription>
+                                Pantau seluruh peserta terdaftar beserta status check-in dan jawaban pertanyaan kustom
+                                saat checkout.
+                            </CardDescription>
+                        </div>
+                        <div className="relative w-full sm:w-64">
+                            <Search
+                                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                            <Input
+                                value={attendeeSearch}
+                                onChange={(e) => setAttendeeSearch(e.target.value)}
+                                placeholder="Cari nama, kode, NIM..."
+                                className="pl-9"
+                                aria-label="Cari peserta"
+                            />
+                        </div>
+                    </CardHeader>
+                    <CardContent>
+                        {filteredAttendees.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">
+                                {attendee_rows.length === 0
+                                    ? 'Belum ada peserta terdaftar untuk event ini.'
+                                    : 'Tidak ada peserta yang cocok dengan kata kunci pencarian.'}
+                            </p>
+                        ) : (
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>Kode Tiket</TableHead>
+                                        <TableHead>Peserta</TableHead>
+                                        <TableHead>Tier</TableHead>
+                                        <TableHead>Status</TableHead>
+                                        {customFields.length > 0 && <TableHead>Jawaban Tambahan</TableHead>}
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {filteredAttendees.map((row) => (
+                                        <TableRow key={row.id}>
+                                            <TableCell className="font-mono text-xs font-bold">
+                                                {row.ticket_code}
+                                            </TableCell>
+                                            <TableCell className="text-xs">
+                                                <p className="font-semibold text-foreground">{row.attendee_name}</p>
+                                                <p className="text-muted-foreground">
+                                                    {row.attendee_nim ? `NIM: ${row.attendee_nim}` : 'Umum / Tanpa NIM'}
+                                                </p>
+                                            </TableCell>
+                                            <TableCell className="text-xs">{row.tier_name}</TableCell>
+                                            <TableCell className="text-xs">
+                                                {row.status === 'cancelled' ? (
+                                                    <Badge variant="destructive">Dibatalkan</Badge>
+                                                ) : row.checked_in_at ? (
+                                                    <Badge variant="success">
+                                                        Hadir ({formatCompactDateTimeId(row.checked_in_at)})
+                                                    </Badge>
+                                                ) : (
+                                                    <Badge variant="outline">Belum Check-in</Badge>
+                                                )}
+                                            </TableCell>
+                                            {customFields.length > 0 && (
+                                                <TableCell className="text-xs">
+                                                    <div className="flex flex-col gap-1">
+                                                        {customFields.map((cf) => (
+                                                            <div key={cf.key}>
+                                                                <span className="font-semibold text-muted-foreground">
+                                                                    {cf.label}:
+                                                                </span>{' '}
+                                                                <span className="text-foreground">
+                                                                    {row.custom_answers[cf.key] || '-'}
+                                                                </span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </TableCell>
+                                            )}
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        )}
+                    </CardContent>
+                </Card>
+
+                {canManageEvents && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <RotateCcw className="size-5 text-primary" aria-hidden="true" />
+                                Permintaan Refund Peserta ({refund_requests.length})
+                            </CardTitle>
+                            <CardDescription>
+                                Tinjau permohonan pembatalan pesanan berbayar dari pembeli sebelum acara berlangsung.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            {refund_requests.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">
+                                    Belum ada pengajuan refund untuk event ini.
+                                </p>
+                            ) : (
+                                <div className="flex flex-col gap-3">
+                                    {refund_requests.map((rr) => {
+                                        const meta = REFUND_STATUS_META[rr.status];
+                                        return (
+                                            <div
+                                                key={rr.id}
+                                                className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4"
+                                            >
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div>
+                                                        <span className="font-mono text-xs font-bold text-primary">
+                                                            {rr.order_code}
+                                                        </span>
+                                                        <p className="text-sm font-bold text-foreground">
+                                                            {rr.buyer_name} ({rr.buyer_email})
+                                                        </p>
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="font-bold text-foreground">
+                                                            {formatRupiah(rr.amount_idr)}
+                                                        </span>
+                                                        <Badge variant={meta?.variant ?? 'outline'}>
+                                                            {meta?.label ?? rr.status}
+                                                        </Badge>
+                                                    </div>
+                                                </div>
+                                                <p className="text-xs text-muted-foreground">
+                                                    <strong>Rekening tujuan:</strong> {rr.bank_destination}
+                                                </p>
+                                                <p className="text-xs text-foreground">
+                                                    <strong>Alasan:</strong> {rr.reason}
+                                                </p>
+                                                {rr.review_note && (
+                                                    <p className="text-xs text-muted-foreground">
+                                                        <strong>Catatan panitia:</strong> {rr.review_note}
+                                                    </p>
+                                                )}
+                                                {canMutate && rr.status === 'pending' && (
+                                                    <div className="flex flex-wrap gap-2 pt-1">
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            onClick={() =>
+                                                                router.post(
+                                                                    `/organizer/events/${event.slug}/refunds/${rr.id}/approve`,
+                                                                    {},
+                                                                    { preserveScroll: true },
+                                                                )
+                                                            }
+                                                        >
+                                                            Setujui Refund &amp; Batalkan Tiket
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="text-destructive hover:text-destructive"
+                                                            onClick={() => {
+                                                                rejectRefundForm.reset();
+                                                                setRejectingRefund(rr);
+                                                            }}
+                                                        >
+                                                            Tolak Refund
+                                                        </Button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
+
+                {canManageEvents && payout_summary && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                                <Banknote className="size-5 text-primary" aria-hidden="true" />
+                                Pencairan Dana Penjualan (Payout)
+                            </CardTitle>
+                            <CardDescription>
+                                Ajukan pencairan dana dari pesanan lunas ke rekening bendahara organisasi Anda.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="flex flex-col gap-5">
+                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                                <div className="rounded-xl border border-border bg-muted/35 p-3.5">
+                                    <p className="text-xs text-muted-foreground">Total Lunas</p>
+                                    <p className="mt-1 text-lg font-extrabold text-foreground">
+                                        {formatRupiah(payout_summary.paid_revenue_idr)}
+                                    </p>
+                                </div>
+                                <div className="rounded-xl border border-border bg-muted/35 p-3.5">
+                                    <p className="text-xs text-muted-foreground">Sudah / Sedang Dicairkan</p>
+                                    <p className="mt-1 text-lg font-extrabold text-foreground">
+                                        {formatRupiah(payout_summary.committed_payout_idr)}
+                                    </p>
+                                </div>
+                                <div className="rounded-xl border border-border bg-muted/35 p-3.5">
+                                    <p className="text-xs text-muted-foreground">Tertahan Refund Pending</p>
+                                    <p className="mt-1 text-lg font-extrabold text-amber-700">
+                                        {formatRupiah(payout_summary.pending_refund_idr)}
+                                    </p>
+                                </div>
+                                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
+                                    <p className="text-xs font-semibold text-emerald-800">Saldo Siap Cair</p>
+                                    <p className="mt-1 text-lg font-extrabold text-emerald-700">
+                                        {formatRupiah(payout_summary.available_idr)}
+                                    </p>
+                                </div>
+                            </div>
+
+                            {canMutate && payout_summary.available_idr > 0 && (
+                                <form
+                                    onSubmit={(e) => {
+                                        e.preventDefault();
+                                        payoutForm.transform((d) => ({
+                                            ...d,
+                                            amount_idr: Number(d.amount_idr),
+                                            notes: d.notes.trim() === '' ? null : d.notes.trim(),
+                                        }));
+                                        payoutForm.post(`/organizer/events/${event.slug}/payouts`, {
+                                            preserveScroll: true,
+                                            onSuccess: () => payoutForm.reset(),
+                                        });
+                                    }}
+                                    className="flex flex-col gap-4 rounded-xl border border-border bg-muted/40 p-4"
+                                >
+                                    <p className="text-sm font-bold text-foreground">Ajukan Pencairan Dana</p>
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        <Field invalid={Boolean(payoutForm.errors.amount_idr)}>
+                                            <FieldLabel htmlFor="payout-amount">Nominal (Rp)</FieldLabel>
+                                            <Input
+                                                id="payout-amount"
+                                                type="number"
+                                                min={1}
+                                                max={payout_summary.available_idr}
+                                                required
+                                                value={payoutForm.data.amount_idr}
+                                                onChange={(e) =>
+                                                    payoutForm.setData('amount_idr', Number(e.target.value))
+                                                }
+                                            />
+                                            <FieldError message={payoutForm.errors.amount_idr} />
+                                        </Field>
+                                        <Field invalid={Boolean(payoutForm.errors.bank_name)}>
+                                            <FieldLabel htmlFor="payout-bank">Nama Bank / E-Wallet</FieldLabel>
+                                            <Input
+                                                id="payout-bank"
+                                                required
+                                                value={payoutForm.data.bank_name}
+                                                onChange={(e) => payoutForm.setData('bank_name', e.target.value)}
+                                                placeholder="Contoh: Bank Jatim / BRI / BCA"
+                                            />
+                                            <FieldError message={payoutForm.errors.bank_name} />
+                                        </Field>
+                                        <Field invalid={Boolean(payoutForm.errors.account_number)}>
+                                            <FieldLabel htmlFor="payout-acc-num">Nomor Rekening</FieldLabel>
+                                            <Input
+                                                id="payout-acc-num"
+                                                required
+                                                value={payoutForm.data.account_number}
+                                                onChange={(e) => payoutForm.setData('account_number', e.target.value)}
+                                                placeholder="Nomor rekening organisasi/bendahara"
+                                            />
+                                            <FieldError message={payoutForm.errors.account_number} />
+                                        </Field>
+                                        <Field invalid={Boolean(payoutForm.errors.account_holder)}>
+                                            <FieldLabel htmlFor="payout-holder">Nama Pemilik Rekening</FieldLabel>
+                                            <Input
+                                                id="payout-holder"
+                                                required
+                                                value={payoutForm.data.account_holder}
+                                                onChange={(e) => payoutForm.setData('account_holder', e.target.value)}
+                                                placeholder="Atas nama di buku tabungan"
+                                            />
+                                            <FieldError message={payoutForm.errors.account_holder} />
+                                        </Field>
+                                    </div>
+                                    <Field invalid={Boolean(payoutForm.errors.notes)}>
+                                        <FieldLabel htmlFor="payout-notes">Catatan (Opsional)</FieldLabel>
+                                        <Input
+                                            id="payout-notes"
+                                            value={payoutForm.data.notes}
+                                            onChange={(e) => payoutForm.setData('notes', e.target.value)}
+                                            placeholder="Keterangan tambahan untuk admin"
+                                        />
+                                        <FieldError message={payoutForm.errors.notes} />
+                                    </Field>
+                                    <div>
+                                        <Button type="submit" variant="gold" disabled={payoutForm.processing}>
+                                            <Banknote data-icon="inline-start" aria-hidden="true" />
+                                            {payoutForm.processing ? 'Mengirim Pengajuan...' : 'Ajukan Pencairan Dana'}
+                                        </Button>
+                                    </div>
+                                </form>
+                            )}
+
+                            {payout_requests.length > 0 && (
+                                <div className="flex flex-col gap-2.5">
+                                    <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                                        Riwayat Pengajuan Pencairan
+                                    </p>
+                                    {payout_requests.map((pr) => {
+                                        const meta = PAYOUT_STATUS_META[pr.status];
+                                        return (
+                                            <div
+                                                key={pr.id}
+                                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3.5 text-xs"
+                                            >
+                                                <div>
+                                                    <p className="font-bold text-foreground">
+                                                        {formatRupiah(pr.net_amount_idr)} · {pr.bank_name}{' '}
+                                                        {pr.account_number} (a.n. {pr.account_holder})
+                                                    </p>
+                                                    <p className="text-muted-foreground">
+                                                        Diajukan {formatCompactDateTimeId(pr.created_at)}
+                                                        {pr.transfer_reference
+                                                            ? ` · Ref transfer: ${pr.transfer_reference}`
+                                                            : ''}
+                                                        {pr.admin_note ? ` · Catatan: ${pr.admin_note}` : ''}
+                                                    </p>
+                                                </div>
+                                                <Badge variant={meta?.variant ?? 'outline'}>
+                                                    {meta?.label ?? pr.status}
+                                                </Badge>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </CardContent>
+                    </Card>
+                )}
             </div>
 
             <Dialog open={cancelOpen} onOpenChange={setCancelOpen} variant="destructive">
@@ -1411,6 +1825,46 @@ export default function Show({
                         </Button>
                         <Button type="submit" disabled={editPromoForm.processing}>
                             Simpan Perubahan
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
+            <Dialog open={rejectingRefund !== null} onOpenChange={(open) => !open && setRejectingRefund(null)}>
+                <DialogHeader>
+                    <DialogTitle>Tolak Pengajuan Refund</DialogTitle>
+                    <DialogDescription>
+                        Berikan alasan yang jelas untuk pesanan <strong>{rejectingRefund?.order_code}</strong>.
+                    </DialogDescription>
+                </DialogHeader>
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!rejectingRefund) return;
+                        rejectRefundForm.post(`/organizer/events/${event.slug}/refunds/${rejectingRefund.id}/reject`, {
+                            preserveScroll: true,
+                            onSuccess: () => setRejectingRefund(null),
+                        });
+                    }}
+                    className="flex flex-col gap-4"
+                >
+                    <Field invalid={Boolean(rejectRefundForm.errors.review_note)}>
+                        <FieldLabel htmlFor="reject-refund-note">Catatan Panitia</FieldLabel>
+                        <Textarea
+                            id="reject-refund-note"
+                            required
+                            minLength={5}
+                            value={rejectRefundForm.data.review_note}
+                            onChange={(e) => rejectRefundForm.setData('review_note', e.target.value)}
+                            placeholder="Contoh: Tiket sudah melewati batas waktu pembatalan H-1 acara."
+                        />
+                        <FieldError message={rejectRefundForm.errors.review_note} />
+                    </Field>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setRejectingRefund(null)}>
+                            Batal
+                        </Button>
+                        <Button type="submit" variant="destructive" disabled={rejectRefundForm.processing}>
+                            Kirim Penolakan
                         </Button>
                     </div>
                 </form>

@@ -39,7 +39,7 @@ const STEPS = [
     {
         step: '02',
         title: 'Ajukan Organisasi',
-        description: 'Lengkapi data UKM, BEM, HIMA, fakultas, atau komunitas dan tunggu tinjauan admin.',
+        description: 'Lengkapi data UKM, BEM, DPM, HMP, fakultas, atau komunitas dan tunggu tinjauan admin.',
     },
     {
         step: '03',
@@ -74,8 +74,8 @@ export default function ForOrganizers() {
                             Kelola Agenda dan Tiket Kampus dalam Satu Alur
                         </h1>
                         <p className="max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                            Dirancang untuk UKM, BEM, HIMA, himpunan prodi, dan komunitas di lingkungan UNESA, mulai
-                            dari publikasi acara hingga check-in peserta di lokasi.
+                            Dirancang untuk UKM, BEM, DPM, HMP, dan komunitas di lingkungan UNESA, mulai dari publikasi
+                            acara hingga check-in peserta di lokasi.
                         </p>
                         <div className="flex flex-wrap items-center gap-3 pt-1">
                             {isPortalOrganizer ? (

@@ -4,7 +4,8 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     admin, auth, bookmarks, certificates, checkin, checkout, events, my_tickets, organizer_application,
-    organizer_events, organizer_team, organizers, pages, profile, promo_codes, seo, verification, waitlist,
+    organizer_events, organizer_finance, organizer_profile, organizer_team, organizers, pages, profile, promo_codes,
+    seo, verification, waitlist,
 };
 use crate::http::middleware::{
     require_admin, require_approved_organizer, require_organizer_event_exporter, require_organizer_event_mutator,
@@ -30,6 +31,7 @@ pub fn routes(route: &mut Router) {
     route.get("/robots.txt", seo::robots);
     route.get("/sitemap.xml", seo::sitemap);
     route.get("/storage/posters/{filename}", organizer_events::serve_poster);
+    route.get("/storage/organizers/{filename}", organizer_profile::serve_logo);
     route.get(
         "/storage/certificates/{filename}",
         organizer_events::serve_certificate_bg,
@@ -57,6 +59,14 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(6).bucket("verification-verify"));
 
         route.get("/tickets", my_tickets::index);
+        route.patch("/tickets/{ticket}/attendee", my_tickets::update_attendee);
+        route
+            .post("/tickets/{ticket}/transfer", my_tickets::transfer)
+            .middleware(Throttle::per_minute(10).bucket("ticket-transfer"));
+        route.get("/orders/{order}/receipt.pdf", my_tickets::download_receipt);
+        route
+            .post("/orders/{order}/refund", my_tickets::request_refund)
+            .middleware(Throttle::per_minute(5).bucket("order-refund"));
         route.get("/saved", bookmarks::index);
         route.post("/events/{event}/bookmark", bookmarks::toggle);
         route.get("/tickets/{ticket}/certificate.pdf", certificates::download);
@@ -80,6 +90,8 @@ pub fn routes(route: &mut Router) {
             route.get("/organizer/team", organizer_team::index);
         });
         route.middleware(require_organizer_team_mutator).group(|route| {
+            route.get("/organizer/profile", organizer_profile::edit);
+            route.patch("/organizer/profile", organizer_profile::update_profile);
             route.post("/organizer/team", organizer_team::store);
             route.patch("/organizer/team/{member}", organizer_team::update_member);
             route.delete("/organizer/team/{member}", organizer_team::destroy);
@@ -120,6 +132,15 @@ pub fn routes(route: &mut Router) {
                     organizer_events::store_announcement,
                 )
                 .middleware(Throttle::per_minute(5).bucket("event-announcements"));
+            route.post("/organizer/events/{event}/payouts", organizer_finance::store_payout);
+            route.post(
+                "/organizer/events/{event}/refunds/{refund_request}/approve",
+                organizer_finance::approve_refund,
+            );
+            route.post(
+                "/organizer/events/{event}/refunds/{refund_request}/reject",
+                organizer_finance::reject_refund,
+            );
         });
         route.middleware(require_organizer_event_scanner).group(|route| {
             route.get("/organizer/events/{event}/check-in", checkin::index);
@@ -135,6 +156,10 @@ pub fn routes(route: &mut Router) {
             route.post("/admin/organizers/{organizer}/reject", admin::reject);
             route.post("/admin/organizers/{organizer}/suspend", admin::suspend);
             route.post("/admin/organizers/{organizer}/unsuspend", admin::unsuspend);
+            route.post("/admin/events/{event}/feature", admin::toggle_featured);
+            route.post("/admin/payouts/{payout_request}/approve", admin::approve_payout);
+            route.post("/admin/payouts/{payout_request}/mark-paid", admin::mark_payout_paid);
+            route.post("/admin/payouts/{payout_request}/reject", admin::reject_payout);
         });
     });
 

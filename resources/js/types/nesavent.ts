@@ -25,13 +25,15 @@ export type EventCategory =
     | 'organisasi_pelatihan';
 
 export type AudienceType = 'public' | 'unesa_only';
-export type OrgType = 'ukm' | 'bem' | 'hima' | 'fakultas' | 'komunitas';
+export type OrgType = 'ukm' | 'bem' | 'dpm' | 'hima' | 'fakultas' | 'komunitas';
 export type UserRole = 'user' | 'admin';
 export type OrganizerStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 export type OrganizerMemberRole = 'owner' | 'manager' | 'scanner_staff';
 export type EventStatus = 'draft' | 'published' | 'closed' | 'cancelled';
 export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled';
 export type TicketStatus = 'valid' | 'cancelled';
+export type PayoutStatus = 'pending' | 'approved' | 'paid' | 'rejected';
+export type RefundStatus = 'pending' | 'approved' | 'rejected';
 export type PaymentMethod = 'simulated_qris' | 'midtrans_qris' | 'xendit_qris' | 'free';
 export type PromoDiscountType = 'fixed_idr' | 'percent';
 
@@ -119,6 +121,7 @@ export interface PublicOrganizerSummary {
     org_type: OrgType;
     faculty: Faculty | null;
     campus_location: CampusLocation;
+    logo_path?: string | null;
     status: OrganizerStatus;
 }
 
@@ -134,6 +137,7 @@ export interface PublicOrganizerDirectoryItem {
     org_type: OrgType;
     faculty: Faculty | null;
     campus_location: CampusLocation;
+    logo_path?: string | null;
     description: string;
     upcoming_event_count: number;
     total_event_count: number;
@@ -340,6 +344,7 @@ export interface MyTicketItem {
     attendee_nim: string | null;
     status: TicketStatus;
     checked_in_at: string | null;
+    transferred_at?: string | null;
     created_at: string;
     qr_payload: string;
     tier_name: string;
@@ -348,6 +353,8 @@ export interface MyTicketItem {
     certificate_eligible: boolean;
     certificate_code: string | null;
     certificate_download_url: string | null;
+    can_edit_attendee?: boolean;
+    can_transfer?: boolean;
     event: {
         id: number;
         title: string;
@@ -360,6 +367,26 @@ export interface MyTicketItem {
         status: EventStatus;
         certificate_enabled: boolean;
     };
+}
+
+export interface OrderHistoryItem {
+    id: number;
+    order_code: string;
+    event_title: string;
+    event_slug: string;
+    tier_name: string;
+    quantity: number;
+    unit_price_idr: number;
+    discount_idr: number;
+    total_idr: number;
+    status: OrderStatus;
+    payment_method: PaymentMethod;
+    paid_at: string | null;
+    created_at: string;
+    can_download_receipt: boolean;
+    can_request_refund: boolean;
+    refund_status: RefundStatus | null;
+    refund_review_note: string | null;
 }
 
 export interface CertificateVerifyData {
@@ -401,6 +428,7 @@ export interface OrganizerFull {
     campus_location: CampusLocation;
     description: string;
     contact_info: string;
+    logo_path?: string | null;
     status: OrganizerStatus;
     rejection_reason: string | null;
     reviewed_by: number | null;
@@ -440,6 +468,8 @@ export interface OrganizerEventModel {
     certificate_title_override?: string | null;
     certificate_bg_path?: string | null;
     custom_fields_json?: string | null;
+    is_featured?: boolean;
+    featured_rank?: number | null;
     created_at: string;
     updated_at: string;
     ticket_tiers?: TicketTierModel[];
@@ -547,6 +577,80 @@ export interface OfflineSyncResultItem {
     outcome: CheckInScanResponse['outcome'];
     message: string;
     scanned_at: string;
+}
+
+export interface OrganizerAttendeeRow {
+    id: number;
+    ticket_code: string;
+    attendee_name: string;
+    attendee_nim: string | null;
+    tier_name: string;
+    status: TicketStatus;
+    checked_in_at: string | null;
+    custom_answers: Record<string, string>;
+}
+
+export interface PayoutRequestItem {
+    id: number;
+    organizer_id: number;
+    event_id: number;
+    requested_by_user_id: number;
+    reviewed_by_user_id: number | null;
+    gross_amount_idr: number;
+    platform_fee_idr: number;
+    net_amount_idr: number;
+    bank_name: string;
+    account_number: string;
+    account_holder: string;
+    notes: string | null;
+    status: PayoutStatus;
+    admin_note: string | null;
+    transfer_reference: string | null;
+    paid_at: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface EventPayoutSummary {
+    paid_revenue_idr: number;
+    committed_payout_idr: number;
+    pending_refund_idr: number;
+    available_idr: number;
+}
+
+export interface RefundRequestRow {
+    id: number;
+    order_code: string;
+    buyer_name: string;
+    buyer_email: string;
+    amount_idr: number;
+    reason: string;
+    bank_destination: string;
+    status: RefundStatus;
+    review_note: string | null;
+    created_at: string;
+    reviewed_at: string | null;
+}
+
+export interface AdminPayoutRow {
+    id: number;
+    organizer_name: string;
+    organizer_slug: string;
+    event_title: string;
+    event_slug: string;
+    requester_name: string;
+    gross_amount_idr: number;
+    platform_fee_idr: number;
+    net_amount_idr: number;
+    bank_name: string;
+    account_number: string;
+    account_holder: string;
+    notes: string | null;
+    status: PayoutStatus;
+    admin_note: string | null;
+    transfer_reference: string | null;
+    paid_at: string | null;
+    created_at: string;
 }
 
 export interface AuditLogItem {

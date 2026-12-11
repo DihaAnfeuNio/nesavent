@@ -1,18 +1,29 @@
 import { router, useForm } from '@inertiajs/react';
-import { Building2, CheckCircle2, History, ShieldAlert, Ticket, TrendingUp, XCircle } from 'lucide-react';
+import {
+    Banknote,
+    Building2,
+    CheckCircle2,
+    History,
+    ShieldAlert,
+    Star,
+    Ticket,
+    TrendingUp,
+    XCircle,
+} from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { CampusBadge, EventStatusBadge, OrganizerStatusBadge } from '@/components/unesa/CampusBadge';
 import { DashboardLayout } from '@/layouts/DashboardLayout';
 import { ORG_TYPE_LABELS, formatDateTimeId, formatRupiah } from '@/lib/format';
-import type { AuditLogItem, OrganizerEventModel, OrganizerFull } from '@/types/nesavent';
+import type { AdminPayoutRow, AuditLogItem, OrganizerEventModel, OrganizerFull } from '@/types/nesavent';
 
 const AUDIT_ACTION_META: Record<
     string,
@@ -22,11 +33,21 @@ const AUDIT_ACTION_META: Record<
     'organizer.reject': { label: 'Tolak Organizer', variant: 'destructive' },
     'organizer.suspend': { label: 'Tangguhkan Organizer', variant: 'warning' },
     'organizer.unsuspend': { label: 'Aktifkan Organizer', variant: 'default' },
+    'organizer.profile_updated': { label: 'Perbarui Profil Organizer', variant: 'secondary' },
     'event.cancel': { label: 'Batalkan Event', variant: 'destructive' },
+    'event.feature_updated': { label: 'Sorotan Banner Beranda', variant: 'secondary' },
+    'event.announcement_sent': { label: 'Kirim Pengumuman Event', variant: 'default' },
     'tier.quota_update': { label: 'Ubah Kuota Tier', variant: 'secondary' },
     'organizer_team.invite': { label: 'Tambah Staf Panitia', variant: 'default' },
     'organizer_team.role_update': { label: 'Ubah Peran Staf', variant: 'secondary' },
     'organizer_team.remove': { label: 'Hapus Staf Panitia', variant: 'warning' },
+    'payout.requested': { label: 'Ajukan Pencairan Dana', variant: 'warning' },
+    'payout.approved': { label: 'Setujui Pencairan Dana', variant: 'secondary' },
+    'payout.paid': { label: 'Transfer Pencairan Selesai', variant: 'success' },
+    'payout.rejected': { label: 'Tolak Pencairan Dana', variant: 'destructive' },
+    'refund.approved': { label: 'Setujui Refund', variant: 'warning' },
+    'refund.rejected': { label: 'Tolak Refund', variant: 'destructive' },
+    'ticket.transferred': { label: 'Transfer Tiket', variant: 'secondary' },
 };
 
 const AUDIT_TARGET_LABELS: Record<string, string> = {
@@ -34,6 +55,9 @@ const AUDIT_TARGET_LABELS: Record<string, string> = {
     event: 'Event',
     ticket_tier: 'Tier Tiket',
     organizer_member: 'Anggota Tim',
+    payout_request: 'Pencairan Dana',
+    refund_request: 'Pengajuan Refund',
+    ticket: 'Tiket',
 };
 
 function parseAuditMetadata(raw: string): Array<{ key: string; value: string }> {
@@ -60,6 +84,7 @@ interface AdminStats {
     published_events: number;
     total_tickets_sold: number;
     total_revenue_idr: number;
+    pending_payouts?: number;
 }
 
 export default function Dashboard({
@@ -67,17 +92,29 @@ export default function Dashboard({
     events,
     stats,
     audit_logs,
+    payout_requests = [],
 }: {
     organizers: OrganizerFull[];
     events: OrganizerEventModel[];
     stats: AdminStats;
     audit_logs: AuditLogItem[];
+    payout_requests?: AdminPayoutRow[];
 }) {
     const [tab, setTab] = useState('organizers');
     const [rejectTarget, setRejectTarget] = useState<OrganizerFull | null>(null);
+    const [payingPayout, setPayingPayout] = useState<AdminPayoutRow | null>(null);
+    const [rejectingPayout, setRejectingPayout] = useState<AdminPayoutRow | null>(null);
 
     const rejectForm = useForm({
         rejection_reason: '',
+    });
+
+    const markPaidForm = useForm({
+        transfer_reference: '',
+    });
+
+    const rejectPayoutForm = useForm({
+        admin_note: '',
     });
 
     const handleApprove = (id: number) => {
@@ -147,6 +184,10 @@ export default function Dashboard({
                     <TabsList>
                         <TabsTrigger value="organizers">Moderasi Organizer ({organizers.length})</TabsTrigger>
                         <TabsTrigger value="events">Monitoring Event ({events.length})</TabsTrigger>
+                        <TabsTrigger value="payouts">
+                            <Banknote className="size-4" aria-hidden="true" />
+                            Pencairan Dana ({payout_requests.length})
+                        </TabsTrigger>
                         <TabsTrigger value="audit">
                             <History className="size-4" aria-hidden="true" />
                             Log Audit ({audit_logs.length})
@@ -280,13 +321,14 @@ export default function Dashboard({
                                             <TableHead>Jadwal</TableHead>
                                             <TableHead>Status</TableHead>
                                             <TableHead>Terjual</TableHead>
+                                            <TableHead className="text-right">Banner Beranda</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
                                         {events.length === 0 ? (
                                             <TableRow>
                                                 <TableCell
-                                                    colSpan={5}
+                                                    colSpan={6}
                                                     className="py-8 text-center text-muted-foreground"
                                                 >
                                                     Belum ada event yang didaftarkan oleh organizer.
@@ -301,7 +343,14 @@ export default function Dashboard({
                                                 const quota = (ev.ticket_tiers ?? []).reduce((s, t) => s + t.quota, 0);
                                                 return (
                                                     <TableRow key={ev.id}>
-                                                        <TableCell className="font-semibold">{ev.title}</TableCell>
+                                                        <TableCell className="font-semibold">
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <span>{ev.title}</span>
+                                                                {ev.is_featured && (
+                                                                    <Badge variant="gold">Sorotan Beranda</Badge>
+                                                                )}
+                                                            </div>
+                                                        </TableCell>
                                                         <TableCell className="text-xs text-muted-foreground">
                                                             {ev.organizer?.name ?? '-'}
                                                         </TableCell>
@@ -314,9 +363,156 @@ export default function Dashboard({
                                                         <TableCell className="font-mono text-xs">
                                                             {sold} / {quota}
                                                         </TableCell>
+                                                        <TableCell className="text-right">
+                                                            <Button
+                                                                type="button"
+                                                                variant={ev.is_featured ? 'gold' : 'outline'}
+                                                                size="sm"
+                                                                onClick={() =>
+                                                                    router.post(
+                                                                        `/admin/events/${ev.slug}/feature`,
+                                                                        { is_featured: !ev.is_featured },
+                                                                        { preserveScroll: true },
+                                                                    )
+                                                                }
+                                                            >
+                                                                <Star className="size-3.5" aria-hidden="true" />
+                                                                {ev.is_featured ? 'Hapus Sorotan' : 'Sorot di Beranda'}
+                                                            </Button>
+                                                        </TableCell>
                                                     </TableRow>
                                                 );
                                             })
+                                        )}
+                                    </TableBody>
+                                </Table>
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+
+                    <TabsContent value="payouts">
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>Antrean Pencairan Dana Organizer</CardTitle>
+                                <CardDescription>
+                                    Verifikasi dan catat bukti transfer pencairan dana penjualan tiket ke rekening
+                                    penyelenggara.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>Event &amp; Organizer</TableHead>
+                                            <TableHead>Rekening Tujuan</TableHead>
+                                            <TableHead>Nominal</TableHead>
+                                            <TableHead>Status</TableHead>
+                                            <TableHead className="text-right">Aksi</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {payout_requests.length === 0 ? (
+                                            <TableRow>
+                                                <TableCell
+                                                    colSpan={5}
+                                                    className="py-8 text-center text-muted-foreground"
+                                                >
+                                                    Belum ada pengajuan pencairan dana dari organizer.
+                                                </TableCell>
+                                            </TableRow>
+                                        ) : (
+                                            payout_requests.map((pr) => (
+                                                <TableRow key={pr.id}>
+                                                    <TableCell className="text-xs">
+                                                        <p className="font-bold text-foreground">{pr.event_title}</p>
+                                                        <p className="text-muted-foreground">
+                                                            {pr.organizer_name} · {pr.requester_name}
+                                                        </p>
+                                                    </TableCell>
+                                                    <TableCell className="text-xs">
+                                                        <p className="font-semibold text-foreground">
+                                                            {pr.bank_name} · {pr.account_number}
+                                                        </p>
+                                                        <p className="text-muted-foreground">
+                                                            a.n. {pr.account_holder}
+                                                        </p>
+                                                    </TableCell>
+                                                    <TableCell className="font-bold text-primary">
+                                                        {formatRupiah(pr.net_amount_idr)}
+                                                    </TableCell>
+                                                    <TableCell className="text-xs">
+                                                        <Badge
+                                                            variant={
+                                                                pr.status === 'paid'
+                                                                    ? 'success'
+                                                                    : pr.status === 'rejected'
+                                                                      ? 'destructive'
+                                                                      : pr.status === 'approved'
+                                                                        ? 'secondary'
+                                                                        : 'warning'
+                                                            }
+                                                        >
+                                                            {pr.status === 'paid'
+                                                                ? 'Sudah Ditransfer'
+                                                                : pr.status === 'approved'
+                                                                  ? 'Disetujui Admin'
+                                                                  : pr.status === 'rejected'
+                                                                    ? 'Ditolak'
+                                                                    : 'Menunggu Verifikasi'}
+                                                        </Badge>
+                                                        {pr.transfer_reference && (
+                                                            <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                                                                Ref: {pr.transfer_reference}
+                                                            </p>
+                                                        )}
+                                                    </TableCell>
+                                                    <TableCell className="text-right">
+                                                        <div className="inline-flex flex-wrap justify-end gap-2">
+                                                            {pr.status === 'pending' && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    onClick={() =>
+                                                                        router.post(
+                                                                            `/admin/payouts/${pr.id}/approve`,
+                                                                            {},
+                                                                            { preserveScroll: true },
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    Setujui
+                                                                </Button>
+                                                            )}
+                                                            {(pr.status === 'pending' || pr.status === 'approved') && (
+                                                                <>
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        onClick={() => {
+                                                                            markPaidForm.reset();
+                                                                            setPayingPayout(pr);
+                                                                        }}
+                                                                    >
+                                                                        Tandai Ditransfer
+                                                                    </Button>
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        variant="destructive"
+                                                                        onClick={() => {
+                                                                            rejectPayoutForm.reset();
+                                                                            setRejectingPayout(pr);
+                                                                        }}
+                                                                    >
+                                                                        Tolak
+                                                                    </Button>
+                                                                </>
+                                                            )}
+                                                        </div>
+                                                    </TableCell>
+                                                </TableRow>
+                                            ))
                                         )}
                                     </TableBody>
                                 </Table>
@@ -455,6 +651,94 @@ export default function Dashboard({
                         </Button>
                         <Button type="submit" variant="destructive" disabled={rejectForm.processing}>
                             {rejectForm.processing ? 'Mengirim...' : 'Kirim Penolakan'}
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
+
+            <Dialog open={payingPayout !== null} onOpenChange={(open) => !open && setPayingPayout(null)}>
+                <DialogHeader>
+                    <DialogTitle>Konfirmasi Transfer Pencairan</DialogTitle>
+                    <DialogDescription>
+                        Catat nomor referensi transfer bank untuk pencairan{' '}
+                        <strong>{payingPayout ? formatRupiah(payingPayout.net_amount_idr) : ''}</strong> ke{' '}
+                        <strong>{payingPayout?.organizer_name}</strong>.
+                    </DialogDescription>
+                </DialogHeader>
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!payingPayout) return;
+                        markPaidForm.post(`/admin/payouts/${payingPayout.id}/mark-paid`, {
+                            preserveScroll: true,
+                            onSuccess: () => setPayingPayout(null),
+                        });
+                    }}
+                    className="flex flex-col gap-4"
+                >
+                    <Field invalid={Boolean(markPaidForm.errors.transfer_reference)}>
+                        <FieldLabel htmlFor="payout-ref">Nomor Referensi / Resi Transfer</FieldLabel>
+                        <Input
+                            id="payout-ref"
+                            required
+                            minLength={3}
+                            value={markPaidForm.data.transfer_reference}
+                            onChange={(e) => markPaidForm.setData('transfer_reference', e.target.value)}
+                            placeholder="Contoh: TRF-JTM-20261211-001"
+                        />
+                        <FieldError message={markPaidForm.errors.transfer_reference} />
+                    </Field>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setPayingPayout(null)}>
+                            Batal
+                        </Button>
+                        <Button type="submit" disabled={markPaidForm.processing}>
+                            Simpan &amp; Tandai Selesai
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
+
+            <Dialog
+                open={rejectingPayout !== null}
+                onOpenChange={(open) => !open && setRejectingPayout(null)}
+                variant="destructive"
+            >
+                <DialogHeader>
+                    <DialogTitle>Tolak Pencairan Dana</DialogTitle>
+                    <DialogDescription>
+                        Jelaskan kendala rekening atau nominal agar panitia dapat mengajukan ulang.
+                    </DialogDescription>
+                </DialogHeader>
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!rejectingPayout) return;
+                        rejectPayoutForm.post(`/admin/payouts/${rejectingPayout.id}/reject`, {
+                            preserveScroll: true,
+                            onSuccess: () => setRejectingPayout(null),
+                        });
+                    }}
+                    className="flex flex-col gap-4"
+                >
+                    <Field invalid={Boolean(rejectPayoutForm.errors.admin_note)}>
+                        <FieldLabel htmlFor="reject-payout-note">Catatan Admin</FieldLabel>
+                        <Textarea
+                            id="reject-payout-note"
+                            required
+                            minLength={5}
+                            value={rejectPayoutForm.data.admin_note}
+                            onChange={(e) => rejectPayoutForm.setData('admin_note', e.target.value)}
+                            placeholder="Contoh: Nomor rekening tujuan tidak sesuai dengan nama pemilik."
+                        />
+                        <FieldError message={rejectPayoutForm.errors.admin_note} />
+                    </Field>
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="outline" onClick={() => setRejectingPayout(null)}>
+                            Batal
+                        </Button>
+                        <Button type="submit" variant="destructive" disabled={rejectPayoutForm.processing}>
+                            Tolak Pengajuan
                         </Button>
                     </div>
                 </form>

@@ -1,116 +1,76 @@
 # Nesavent: Platform Tiket & Event Kampus UNESA
 
-Nesavent adalah aplikasi web full-stack penjualan dan pengelolaan tiket event untuk ekosistem kampus **Universitas Negeri Surabaya (UNESA)**, dibangun menggunakan **Laravel for Rust** (`laravel/rust-framework`), **SQLite (WAL)**, dan **Inertia.js v3 + React + TypeScript + Tailwind CSS v4**.
+Nesavent adalah aplikasi web full-stack penjualan dan pengelolaan tiket event untuk ekosistem kampus **Universitas Negeri Surabaya (UNESA)**, dibangun menggunakan **Laravel for Rust**, **SQLite (WAL) / PostgreSQL**, dan **Inertia.js v3 + React + TypeScript + Tailwind CSS v4**.
 
 > **Catatan:** Nesavent adalah proyek independen berbasis komunitas dan **tidak berafiliasi secara resmi** dengan Universitas Negeri Surabaya (UNESA).
 
-Aplikasi ini menyatukan eksplorasi agenda lintas kampus UNESA, pengelolaan multi-organizer (UKM, BEM, HIMA, Fakultas/Prodi, Komunitas), pemesanan tiket multi-tier anti-oversell, simulasi pembayaran QRIS, e-tiket QR Code bertanda tangan HMAC-SHA256, serta konsol check-in panitia di lokasi acara.
-
 ## Fitur Utama
 
-### Katalog Event & Identitas Kampus UNESA
+### Beranda, Katalog & Direktori Publik
 - **5 Lokasi Kampus:** Kampus 1 Ketintang (Surabaya), Kampus 2 Lidah Wetan (Surabaya), Kampus 3 Moestopo (Surabaya), Kampus 5 Magetan (PSDKU), dan Online / Hybrid.
 - **13 Fakultas / Unit Akademik + Lintas Fakultas:**
   - Kampus 1 Ketintang: `FT`, `FEB`, `FMIPA`, `FISIPOL`, `FH`, `FV`
   - Kampus 2 Lidah Wetan: `FIP`, `FBS`, `FIKK`, `FPsi`, `FK`
   - Kampus 3 Moestopo: `FKP` (Fakultas Ketahanan Pangan)
-  - Kampus 5 Magetan: `PSDKU` (Program Studi di Luar Kampus Utama)
-  - Kampus 5 Magetan: `PSDKU` (Program Studi di Luar Kampus Utama)
+  - Kampus 5 Magetan: `PSDKU`
   - Umum: `LINTAS_FAKULTAS`
-- **6 Kategori Event:** Seminar & Workshop, Konser & Hiburan, Kompetisi & Lomba, Olahraga & E-Sport, Seni & Budaya, serta Organisasi & Pelatihan.
-- **Aturan Akses Event:** Event `Terbuka untuk Umum` maupun `Khusus Civitas UNESA` (terverifikasi melalui email `@mhs.unesa.ac.id` / `@unesa.ac.id`, atau NIM 10-12 digit + Fakultas UNESA di profil).
+- **Beranda Visual, Katalog & Kalender:** Banner event sorotan, 6 kategori ikon, filter sidebar kiri, pengurutan (`soonest`, `newest`, `price_asc`, `free_first`), paginasi 9 event/halaman, kalender bulanan (`/calendar`), direktori penyelenggara (`/organizers`), event tersimpan (`/saved`), dan ekspor kalender `.ics`.
+- **SEO & PWA:** Meta OpenGraph + gambar share default (`/og-default.png`), JSON-LD `Event`, `/robots.txt`, `/sitemap.xml`, `manifest.webmanifest`, Service Worker (`/sw.js`), dan cache dompet tiket offline.
 
-### Multi-Organizer & Moderasi Admin
-- **Pengajuan Organizer:** Pengguna dapat mendaftarkan organisasi kampus, melihat alasan penolakan dari admin, memperbarui data, dan mengajukan ulang (`pending -> approved / rejected / suspended`).
-- **Portal Organizer (`/organizer`):** CRUD event, unggah poster (`jpg`, `png`, `webp` maksimal 2 MB) ke disk penyimpanan lokal, pengelolaan multi-tier tiket (gratis maupun berbayar), serta kontrol siklus acara (`draft`, `published`, `closed`, `cancelled`).
-- **Kaskade Pembatalan Atomik:** Pembatalan event otomatis membatalkan pesanan `pending`, mengembalikan `reserved_count` tier, dan menandai seluruh tiket `valid` menjadi `cancelled` dalam satu transaksi SQLite.
-- **Panel Admin (`/admin`):** Moderasi pengajuan organizer, suspensi akun organizer (mode baca-saja dan menyembunyikan event dari katalog), serta pemantauan seluruh event kampus.
+### Akun Google, Dompet Tiket & Transaksi Peserta
+- **Google OAuth & Verifikasi Civitas UNESA:** Login dengan Google serta aturan akses `Terbuka untuk Umum` maupun `Khusus Civitas UNESA` (`@mhs.unesa.ac.id` / `@unesa.ac.id`, atau NIM 10-12 digit + Fakultas UNESA).
+- **Checkout Anti-Oversell, Kode Promo & Waitlist:** Hold 15 menit, rate limit checkout, kode promo nominal/persen, notifikasi waitlist otomatis, serta pertanyaan registrasi kustom dari penyelenggara.
+- **Pengelolaan Tiket & Keuangan Pembeli (`/tickets`):**
+  - QR Code bertanda tangan HMAC-SHA256 (`NSV-XXXX-XXXX`), unduh PNG, perbesar QR luring.
+  - Ubah nama/NIM peserta dan transfer kepemilikan tiket antar-akun sebelum check-in.
+  - Unduh **E-Sertifikat PDF** (termasuk latar JPEG kustom) serta **Kuitansi Pembayaran PDF** (`GET /orders/{order}/receipt.pdf`).
+  - Riwayat lengkap pesanan dan pengajuan refund sebelum acara dimulai (`POST /orders/{order}/refund`).
 
-### Reservasi Anti-Oversell & Simulasi QRIS
-- **Proteksi Kuota Atomik:** Transaksi SQLite `BEGIN IMMEDIATE` dengan conditional `UPDATE` (`sold_count + reserved_count + qty <= quota`) mencegah overselling pada permintaan paralel.
-- **Hold 15 Menit & Pelepasan Idempoten:** Pesanan berbayar menahan kuota selama 15 menit; pelepasan kuota kedaluwarsa dijalankan secara *lazy* saat akses katalog/checkout maupun tugas terjadwal tiap menit (`release-expired-orders`), dengan transisi status idempoten agar `reserved_count` tidak pernah berkurang dua kali.
-- **Jalur Cepat Tiket Gratis:** Tier dengan `price_idr = 0` langsung menerbitkan e-tiket `paid` tanpa melalui layar simulasi pembayaran.
-- **Abstraksi Payment Provider:** Menggunakan trait `PaymentProvider` dengan implementasi awal `SimulatedQrisProvider` (siap diperluas untuk gateway pembayaran live di v2).
+### Portal Organizer (`dashboard.nesavent.id`) & Admin
+- **Portal Tim & Profil Organisasi:** Pengajuan & moderasi organizer, undangan anggota tim (`Owner`, `Manager`, `Scanner Staff`), serta edit profil publik & logo organisasi (`/organizer/profile`).
+- **Manajemen Event, LPJ & Keuangan:** CRUD event dengan optimasi poster WebP di browser, builder pertanyaan kustom saat checkout, tabel peserta & jawaban kustom, ekspor CSV bebas formula injection, pengumuman email peserta, statistik penjualan/LPJ, review permintaan refund, dan pengajuan pencairan dana (`PayoutRequest`).
+- **Check-in Hari-H:** Pemindai QR + snapshot & sinkronisasi offline untuk area sinyal lemah.
+- **Panel Admin (`/admin`):** Moderasi organizer, log audit permanen, kurasi banner sorotan beranda (`is_featured`), dan verifikasi pencairan dana organizer.
 
-### E-Tiket QR & Check-In Hari-H
-- **E-Tiket HMAC-SHA256:** Setiap tiket memiliki kode ramah baca `NSV-XXXX-XXXX` dan payload QR `v1.<ticket_code>.<hmac_hex>` yang diverifikasi secara *constant-time* oleh server.
-- **Check-In Ganda (`/organizer/events/{event}/check-in`):** Mendukung pemindaian kamera browser (`html5-qrcode`) maupun input manual `ticket_code`, dengan pembaruan atomik (`checked_in_at IS NULL`) untuk menolak scan ganda serta QR yang dipalsukan atau berasal dari event lain.
+## Menjalankan Secara Lokal (SQLite)
 
-## Tech Stack
+```bash
+cp .env.example .env
+pnpm install
+npm run build:ssr
+cargo run -- migrate
+cargo run -- db:seed
+cargo run
+```
 
-- **Backend:** Rust, Laravel for Rust (`Tokio`, `Axum`, `SQLx`, `database-sqlite` dengan `PRAGMA journal_mode = WAL`, `busy_timeout = 5000`, `foreign_keys = ON`)
-- **Frontend:** Inertia.js v3, React 19, TypeScript, Tailwind CSS v4, Vite Plus, `Plus Jakarta Sans`, `lucide-react`, `qrcode.react`, `html5-qrcode`
+Buka `http://127.0.0.1:8000` di browser. Untuk pengembangan dengan hot reload:
 
-## Menjalankan Secara Lokal (Zero Docker)
+```bash
+npm run dev
+```
 
-### Prasyarat
-- Rust toolchain (`rustup` / `cargo`)
-- Node.js (`>= 22.18`) & `pnpm`
-- SQLite 3
+## Deploy Produksi (Docker + PostgreSQL + Caddy)
 
-### Langkah Setup
+Paket produksi tersedia di [Dockerfile](Dockerfile), [docker-compose.prod.yml](docker-compose.prod.yml), dan [deploy/Caddyfile](deploy/Caddyfile) untuk domain utama `nesavent.id` dan portal `dashboard.nesavent.id` (dengan volume persisten untuk PostgreSQL, Redis, dan `storage/app/public`).
 
-1. **Clone repository dan salin konfigurasi environment:**
-   ```bash
-   git clone https://github.com/DihaAnfeuNio/nesavent.git
-   cd nesavent
-   cp .env.example .env
-   ```
-   Pastikan `DB_CONNECTION=sqlite` dan `DATABASE_URL=sqlite://storage/app/database.sqlite?mode=rwc` aktif di `.env` (dan sesuaikan `APP_KEY` bila perlu).
-
-2. **Pasang dependensi frontend dan build aset produksi:**
-   ```bash
-   pnpm install
-   npm run build
-   ```
-
-3. **Jalankan migrasi dan seeder UNESA:**
-   ```bash
-   cargo run -- migrate
-   cargo run -- db:seed
-   ```
-   Perintah `db:seed` bersifat idempoten dan menyiapkan akun demo serta 5 event publik di Kampus 1 Ketintang, Kampus 2 Lidah Wetan, Kampus 3 Moestopo (FKP), Kampus 5 Magetan, dan Online.
-
-4. **Jalankan server aplikasi:**
-   ```bash
-   cargo run
-   ```
-   Buka http://localhost:8000 di browser.
-
-   Untuk pengembangan frontend dengan *hot reload* Vite + backend + queue worker bersamaan:
-   ```bash
-   npm run dev
-   ```
-
-## Akun Demo Seeder
-
-Semua akun demo hasil `cargo run -- db:seed` menggunakan password: `password`
-
-| Peran | Email | Keterangan |
-|---|---|---|
-| Mahasiswa UNESA | `mahasiswa@mhs.unesa.ac.id` | NIM `23051204001`, Fakultas Teknik (FT), Kampus 1 Ketintang |
-| Organizer BEM FT | `bem.ft@unesa.ac.id` | Pengurus BEM Fakultas Teknik UNESA (Approved) |
-| Organizer UKM Tari & Seni | `ukm.tari@unesa.ac.id` | Pengurus UKM Tari & Seni UNESA (Approved) |
-| Admin Platform | `admin@unesa.ac.id` | Administrator moderasi organizer & pemantauan event |
+```bash
+# Siapkan .env.production berdasarkan .env.example (PostgreSQL, APP_URL, DASHBOARD_URL, Google OAuth, payment live, SMTP)
+docker compose -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.prod.yml exec app nesavent migrate
+```
 
 ## Pengujian & Verifikasi
 
 ```bash
-# Test suite Rust (29 test: domain, SQLite WAL, katalog, checkout paralel, dan check-in)
 cargo test
-
-# Pemeriksaan TypeScript, lint/format Vite Plus, dan build produksi
+cargo clippy --all-targets
+cargo check --no-default-features --features postgres
 npm run types:check
 npm run check
-npm run build
+npm run build:ssr
 ```
 
-## Dokumentasi & Roadmap Berikutnya
+## Dokumentasi & Lisensi
 
 - [Arah Visual & Sistem Desain (DESIGN.md)](DESIGN.md)
-
-Rencana pengembangan tahap berikutnya mencakup rate limiting & batas hold kuota, verifikasi email civitas UNESA, audit log, domain events & notifikasi antrean, multi-staf panitia organizer, kode promo & waitlist, ekspor presensi CSV & e-sertifikat otomatis, integrasi gateway pembayaran QRIS live, Durable Workflows, Reverb broadcasting, profil PostgreSQL, dan Inertia SSR.
-
-## Lisensi
-
-Proyek ini dirilis di bawah lisensi [MIT](LICENSE.md).
+- Dirilis di bawah lisensi [MIT](LICENSE.md).

@@ -11,11 +11,13 @@ use serde::Serialize;
 
 use crate::domain::unesa::{
     AudienceType, CampusLocation, EventCategory, EventStatus, Faculty, OrderStatus, OrganizerMemberRole,
-    OrganizerStatus, TicketStatus, unesa_reference_options,
+    OrganizerStatus, RefundStatus, TicketStatus, unesa_reference_options,
 };
+use crate::http::handlers::organizer_finance::{EventPayoutSummaryProp, compute_event_payout_summary};
 use crate::jobs::SendEventAnnouncement;
 use crate::models::{
-    Event, EventAnnouncement, Order, Organizer, Ticket, TicketTier, User, parse_and_validate_custom_fields,
+    Event, EventAnnouncement, Order, Organizer, PayoutRequest, RefundRequest, Ticket, TicketTier, User,
+    parse_and_validate_custom_fields,
 };
 use crate::policies::{
     OrganizerMembership, can_create_organizer_event_with_role, can_export_organizer_attendees_with_role,
@@ -540,6 +542,33 @@ fn compute_event_analytics(event: &Event) -> EventAnalyticsProp {
     }
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct OrganizerAttendeeRowProp {
+    pub id: i64,
+    pub ticket_code: String,
+    pub attendee_name: String,
+    pub attendee_nim: Option<String>,
+    pub tier_name: String,
+    pub status: TicketStatus,
+    pub checked_in_at: Option<Timestamp>,
+    pub custom_answers: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RefundRequestRowProp {
+    pub id: i64,
+    pub order_code: String,
+    pub buyer_name: String,
+    pub buyer_email: String,
+    pub amount_idr: i64,
+    pub reason: String,
+    pub bank_destination: String,
+    pub status: RefundStatus,
+    pub review_note: Option<String>,
+    pub created_at: Timestamp,
+    pub reviewed_at: Option<Timestamp>,
+}
+
 /// Displays an organizer's event management detail page (`/organizer/events/{event}`).
 pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) -> laravel::Result<Page> {
     let organizer = Organizer::find_or_fail(event.organizer_id).await?;
@@ -556,6 +585,60 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) ->
         .order_by(EventAnnouncement::id.desc())
         .get()
         .await?;
+    let tier_names: BTreeMap<i64, String> = event.ticket_tiers.iter().map(|t| (t.id, t.name.clone())).collect();
+    let mut sorted_tickets: Vec<&Ticket> = event.tickets.iter().collect();
+    sorted_tickets.sort_by_key(|t| t.id);
+    let attendee_rows: Vec<OrganizerAttendeeRowProp> = sorted_tickets
+        .into_iter()
+        .map(|t| {
+            let custom_answers = t
+                .custom_answers_json
+                .as_deref()
+                .and_then(|raw| serde_json::from_str::<BTreeMap<String, String>>(raw).ok())
+                .unwrap_or_default();
+            OrganizerAttendeeRowProp {
+                id: t.id,
+                ticket_code: t.ticket_code.clone(),
+                attendee_name: t.attendee_name.clone(),
+                attendee_nim: t.attendee_nim.clone(),
+                tier_name: tier_names.get(&t.ticket_tier_id).cloned().unwrap_or_default(),
+                status: t.status,
+                checked_in_at: t.checked_in_at,
+                custom_answers,
+            }
+        })
+        .collect();
+
+    let payout_requests = PayoutRequest::query()
+        .filter(PayoutRequest::event_id.eq(event.id))
+        .order_by(PayoutRequest::id.desc())
+        .get()
+        .await?;
+    let payout_summary: EventPayoutSummaryProp = compute_event_payout_summary(event.id).await?;
+
+    let raw_refunds = RefundRequest::query()
+        .with((RefundRequest::order, RefundRequest::user))
+        .filter(RefundRequest::event_id.eq(event.id))
+        .order_by(RefundRequest::id.desc())
+        .get()
+        .await?;
+    let refund_requests: Vec<RefundRequestRowProp> = raw_refunds
+        .into_iter()
+        .map(|rr| RefundRequestRowProp {
+            id: rr.id,
+            order_code: rr.order.order_code.clone(),
+            buyer_name: rr.user.name.clone(),
+            buyer_email: rr.user.email.clone(),
+            amount_idr: rr.amount_idr,
+            reason: rr.reason,
+            bank_destination: rr.bank_destination,
+            status: rr.status,
+            review_note: rr.review_note,
+            created_at: rr.created_at,
+            reviewed_at: rr.reviewed_at,
+        })
+        .collect();
+
     let analytics = compute_event_analytics(&event);
     let is_suspended = organizer.status == OrganizerStatus::Suspended;
 
@@ -568,6 +651,10 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut event: Event) ->
             is_suspended,
             announcements,
             analytics,
+            attendee_rows,
+            payout_requests,
+            payout_summary,
+            refund_requests,
             options => unesa_reference_options(),
         },
     ))
@@ -857,13 +944,7 @@ pub async fn export_attendees(
         .into_response())
 }
 
-/// Safely serves uploaded event posters from the `public` storage disk (`/storage/posters/{filename}`).
-pub async fn serve_poster(request: Request) -> laravel::Result<Response> {
-    let filename = request
-        .uri()
-        .path()
-        .strip_prefix("/storage/posters/")
-        .unwrap_or_default();
+pub(crate) async fn serve_public_image(dir: &str, filename: &str) -> laravel::Result<Response> {
     if !is_safe_poster_filename(filename) {
         return Err(laravel::abort(404));
     }
@@ -872,7 +953,7 @@ pub async fn serve_poster(request: Request) -> laravel::Result<Response> {
         return Err(laravel::abort(404));
     };
 
-    let path = format!("posters/{filename}");
+    let path = format!("{dir}/{filename}");
     let disk = storage::disk("public")?;
     if !disk.exists(&path).await? {
         return Err(laravel::abort(404));
@@ -889,6 +970,16 @@ pub async fn serve_poster(request: Request) -> laravel::Result<Response> {
         bytes,
     )
         .into_response())
+}
+
+/// Safely serves uploaded event posters from the `public` storage disk (`/storage/posters/{filename}`).
+pub async fn serve_poster(request: Request) -> laravel::Result<Response> {
+    let filename = request
+        .uri()
+        .path()
+        .strip_prefix("/storage/posters/")
+        .unwrap_or_default();
+    serve_public_image("posters", filename).await
 }
 
 /// Safely serves uploaded custom JPEG certificate backgrounds (`/storage/certificates/{filename}`).

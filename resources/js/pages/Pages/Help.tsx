@@ -47,7 +47,7 @@ const FAQ_GROUPS: FaqGroup[] = [
         items: [
             {
                 q: 'Siapa saja yang bisa mengajukan diri sebagai penyelenggara?',
-                a: 'UKM, BEM, HIMA, fakultas/prodi, maupun komunitas mahasiswa di lingkungan kampus Ketintang, Lidah Wetan, Moestopo, dan PSDKU Magetan.',
+                a: 'UKM, BEM, DPM, HMP, fakultas/prodi, maupun komunitas mahasiswa di lingkungan kampus Ketintang, Lidah Wetan, Moestopo, dan PSDKU Magetan.',
             },
             {
                 q: 'Apakah Nesavent merupakan sistem resmi dari pihak rektorat UNESA?',
@@ -116,7 +116,9 @@ export default function Help() {
                         <Users className="size-5 shrink-0 text-unesa-navy" aria-hidden="true" />
                         <div>
                             <p className="text-sm font-bold text-foreground">Daftar Jadi Organizer</p>
-                            <p className="text-xs text-muted-foreground">Alur pengajuan untuk UKM, BEM, dan HIMA.</p>
+                            <p className="text-xs text-muted-foreground">
+                                Alur pengajuan untuk UKM, BEM, DPM, dan HMP.
+                            </p>
                         </div>
                     </Link>
                 </section>

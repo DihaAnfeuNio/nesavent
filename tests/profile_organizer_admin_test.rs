@@ -446,6 +446,7 @@ async fn profile_organizer_admin_admin_moderation_enforces_403_reason_requiremen
                 .equals("total_events", 1)
                 .equals("total_tickets_sold", 12)
                 .equals("total_revenue_idr", 50_000)
+                .equals("pending_payouts", 0)
         });
 
     // Reject without rejection_reason returns 422

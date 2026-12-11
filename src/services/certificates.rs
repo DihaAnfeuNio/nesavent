@@ -226,7 +226,7 @@ fn truncate_with_ellipsis(raw: &str, max_chars: usize) -> String {
     trimmed
 }
 
-fn wrap_text(input: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
+pub(crate) fn wrap_text(input: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
     let clean = sanitize_pdf_ascii(input);
     if clean.is_empty() || max_lines == 0 || max_chars == 0 {
         return Vec::new();
@@ -298,7 +298,15 @@ fn push_centered_text(stream: &mut String, font_key: &str, font_size: f64, y: f6
     );
 }
 
-fn push_left_text(stream: &mut String, font_key: &str, font_size: f64, x: f64, y: f64, rgb: &str, text: &str) {
+pub(crate) fn push_left_text(
+    stream: &mut String,
+    font_key: &str,
+    font_size: f64,
+    x: f64,
+    y: f64,
+    rgb: &str,
+    text: &str,
+) {
     let clean = sanitize_pdf_ascii(text);
     if clean.is_empty() {
         return;
@@ -310,7 +318,15 @@ fn push_left_text(stream: &mut String, font_key: &str, font_size: f64, x: f64, y
     );
 }
 
-fn push_right_text(stream: &mut String, font_key: &str, font_size: f64, right_x: f64, y: f64, rgb: &str, text: &str) {
+pub(crate) fn push_right_text(
+    stream: &mut String,
+    font_key: &str,
+    font_size: f64,
+    right_x: f64,
+    y: f64,
+    rgb: &str,
+    text: &str,
+) {
     let clean = sanitize_pdf_ascii(text);
     if clean.is_empty() {
         return;
@@ -324,7 +340,7 @@ fn push_right_text(stream: &mut String, font_key: &str, font_size: f64, right_x:
     );
 }
 
-fn format_indonesian_date(ts: Timestamp) -> String {
+pub(crate) fn format_indonesian_date(ts: Timestamp) -> String {
     let month_num = ts.strftime("%m").to_string();
     let month_name = match month_num.as_str() {
         "01" => "Januari",
@@ -501,10 +517,23 @@ pub fn render_certificate_pdf_with_bg(
     );
 
     let stream_bytes = stream.as_bytes();
+    assemble_single_page_pdf(842, 595, stream_bytes, bg_image)
+}
+
+pub(crate) fn assemble_single_page_pdf(
+    width_pt: u32,
+    height_pt: u32,
+    stream_bytes: &[u8],
+    bg_image: Option<(&[u8], u32, u32, u8)>,
+) -> Vec<u8> {
     let page_resources = if bg_image.is_some() {
-        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> /XObject << /Im1 8 0 R >> /ExtGState << /GS1 << /Type /ExtGState /ca 0.88 /CA 0.88 >> >> >> /Contents 7 0 R >>\nendobj\n"
+        format!(
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width_pt} {height_pt}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> /XObject << /Im1 8 0 R >> /ExtGState << /GS1 << /Type /ExtGState /ca 0.88 /CA 0.88 >> >> >> /Contents 7 0 R >>\nendobj\n"
+        )
     } else {
-        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>\nendobj\n"
+        format!(
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width_pt} {height_pt}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>\nendobj\n"
+        )
     };
 
     let mut objects: Vec<Vec<u8>> = vec![

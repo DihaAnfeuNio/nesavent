@@ -254,7 +254,7 @@ pub async fn seed_dev_data() -> laravel::Result<()> {
             organizer_id: ukm_tari.id,
             title: "Pelatihan Manajemen Organisasi & Desain Kreatif Kampus",
             slug: "pelatihan-manajemen-organisasi-desain-kreatif",
-            summary: "Kelas daring interaktif bagi fungsionaris UKM, BEM, dan HIMA UNESA untuk merancang publikasi acara dan tata kelola panitia.",
+            summary: "Kelas daring interaktif bagi fungsionaris UKM, BEM, DPM, dan HMP UNESA untuk merancang publikasi acara dan tata kelola panitia.",
             description: "Pelatihan daring terstruktur bagi aktivis organisasi kemahasiswaan UNESA yang membahas perencanaan timeline event, strategi publikasi visual, dan koordinasi hari-H.",
             category: EventCategory::OrganisasiPelatihan,
             campus_location: CampusLocation::Online,

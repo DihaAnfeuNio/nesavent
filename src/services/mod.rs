@@ -6,5 +6,6 @@ pub mod event_lifecycle;
 pub mod exports;
 pub mod ordering;
 pub mod payment;
+pub mod receipts;
 pub mod sqlite_tx;
 pub mod ticket_crypto;

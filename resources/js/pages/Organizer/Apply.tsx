@@ -128,7 +128,7 @@ export default function Apply({
                                 {isRejected ? 'Perbarui & Ajukan Ulang Organisasi' : 'Formulir Penyelenggara Kampus'}
                             </CardTitle>
                             <CardDescription>
-                                Diperuntukkan bagi UKM, BEM, HIMA, Fakultas/Prodi, atau komunitas mahasiswa aktif di
+                                Diperuntukkan bagi UKM, BEM, DPM, HMP, Fakultas/Prodi, atau komunitas mahasiswa aktif di
                                 UNESA.
                             </CardDescription>
                         </CardHeader>

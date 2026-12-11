@@ -1,0 +1,17 @@
+nesavent.id, www.nesavent.id {
+    encode gzip zstd
+    reverse_proxy app:8000 {
+        header_up Host {host}
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+    }
+}
+
+dashboard.nesavent.id {
+    encode gzip zstd
+    reverse_proxy app:8000 {
+        header_up Host {host}
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+    }
+}

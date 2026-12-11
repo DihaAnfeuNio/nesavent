@@ -64,6 +64,7 @@ fn domain_and_schema_enums_and_reference_options_match_spec_strings() {
     );
     assert_eq!(serde_json::to_value(AudienceType::UnesaOnly).unwrap(), "unesa_only");
     assert_eq!(serde_json::to_value(OrgType::Ukm).unwrap(), "ukm");
+    assert_eq!(serde_json::to_value(OrgType::Dpm).unwrap(), "dpm");
     assert_eq!(serde_json::to_value(UserRole::Admin).unwrap(), "admin");
     assert_eq!(serde_json::to_value(OrganizerStatus::Suspended).unwrap(), "suspended");
     assert_eq!(serde_json::to_value(EventStatus::Published).unwrap(), "published");
@@ -80,7 +81,8 @@ fn domain_and_schema_enums_and_reference_options_match_spec_strings() {
     assert_eq!(options.faculties.len(), 14);
     assert_eq!(options.categories.len(), 6);
     assert_eq!(options.audiences.len(), 2);
-    assert_eq!(options.org_types.len(), 5);
+    assert_eq!(options.org_types.len(), 6);
+    assert!(options.org_types.iter().any(|o| o.value == "dpm"));
     assert!(options.campuses.iter().any(|o| o.value == "moestopo"));
     assert!(options.faculties.iter().any(|o| o.value == "FPsi"));
     assert!(options.faculties.iter().any(|o| o.value == "PSDKU"));
