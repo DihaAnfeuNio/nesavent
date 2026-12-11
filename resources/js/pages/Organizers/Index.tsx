@@ -378,27 +378,12 @@ export default function Index({
                             </div>
                         ) : (
                             <div
-                                className={`grid grid-cols-1 gap-6 transition-opacity sm:grid-cols-2 xl:grid-cols-3 ${
+                                className={`grid grid-cols-2 gap-4 transition-opacity sm:grid-cols-3 xl:grid-cols-4 ${
                                     isFiltering ? 'opacity-60' : 'opacity-100'
                                 }`}
                             >
                                 {organizers.map((org) => (
-                                    <OrganizerCard
-                                        key={org.id}
-                                        organizer={org}
-                                        onFilterOrgType={(val) => {
-                                            setOrgType(val);
-                                            applyFilters({ org_type: val });
-                                        }}
-                                        onFilterCampus={(val) => {
-                                            setCampus(val);
-                                            applyFilters({ campus: val });
-                                        }}
-                                        onFilterFaculty={(val) => {
-                                            setFaculty(val);
-                                            applyFilters({ faculty: val });
-                                        }}
-                                    />
+                                    <OrganizerCard key={org.id} organizer={org} />
                                 ))}
                             </div>
                         )}
