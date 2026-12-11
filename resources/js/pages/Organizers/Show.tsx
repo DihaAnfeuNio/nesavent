@@ -66,19 +66,22 @@ export default function Show({
                         <CardHeader className="gap-4">
                             <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
                                 {posterUrl(organizer.logo_path) ? (
-                                    <img
-                                        src={posterUrl(organizer.logo_path) ?? undefined}
-                                        alt={`Logo ${organizer.name}`}
-                                        width={56}
-                                        height={56}
-                                        className="size-14 shrink-0 rounded-xl border border-border object-cover shadow-2xs"
-                                    />
+                                    <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border bg-white p-2 shadow-xs sm:size-24">
+                                        <img
+                                            src={posterUrl(organizer.logo_path) ?? undefined}
+                                            alt={`Logo ${organizer.name}`}
+                                            width={96}
+                                            height={96}
+                                            className="size-full object-contain"
+                                        />
+                                    </div>
                                 ) : (
                                     <div
                                         aria-hidden="true"
-                                        className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-unesa-navy text-lg font-extrabold tracking-tight text-white shadow-2xs"
+                                        className="flex size-20 shrink-0 flex-col items-center justify-center gap-1.5 rounded-2xl bg-unesa-navy text-xl font-extrabold tracking-tight text-white shadow-xs sm:size-24 sm:text-2xl"
                                     >
-                                        {getOrganizerMonogram(organizer.name)}
+                                        <span>{getOrganizerMonogram(organizer.name)}</span>
+                                        <span className="h-1 w-7 rounded-full bg-unesa-gold" aria-hidden="true" />
                                     </div>
                                 )}
                                 <div className="min-w-0 flex-1">
