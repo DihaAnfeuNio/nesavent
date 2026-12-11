@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import { ArrowLeft, MailCheck, Send, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, MailCheck, Send, ShieldCheck } from '@/components/icons';
 import type { FormEvent } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button, buttonVariants } from '@/components/ui/button';

@@ -1,5 +1,14 @@
 import { Link } from '@inertiajs/react';
-import { Award, Building2, CalendarDays, CheckCircle2, ExternalLink, MapPin, ShieldCheck, Ticket } from 'lucide-react';
+import {
+    Award,
+    Building2,
+    CalendarDays,
+    CheckCircle2,
+    ExternalLink,
+    MapPin,
+    ShieldCheck,
+    Ticket,
+} from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';

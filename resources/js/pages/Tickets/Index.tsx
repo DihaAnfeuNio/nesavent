@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import { Bookmark, Clock, Compass, FileText, QrCode, Receipt, RotateCcw, Ticket, WifiOff } from 'lucide-react';
+import { Bookmark, Clock, Compass, FileText, QrCode, Receipt, RotateCcw, Ticket, WifiOff } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';

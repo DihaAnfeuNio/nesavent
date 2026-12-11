@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Building2, CalendarPlus, LayoutDashboard, ShieldCheck, Users } from 'lucide-react';
+import { Building2, CalendarPlus, LayoutDashboard, ShieldCheck, Users } from '@/components/icons';
 import { AppLayout } from '@/layouts/AppLayout';
 import { cn } from '@/lib/utils';
 import type { SharedPageProps } from '@/types/nesavent';

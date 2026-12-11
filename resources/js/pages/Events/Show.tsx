@@ -10,7 +10,7 @@ import {
     Share2,
     Tag,
     Users,
-} from 'lucide-react';
+} from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';

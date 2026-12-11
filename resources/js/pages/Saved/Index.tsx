@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Bookmark, Compass } from 'lucide-react';
+import { Bookmark, Compass } from '@/components/icons';
 import { buttonVariants } from '@/components/ui/button';
 import { EventCard } from '@/components/unesa/EventCard';
 import { AppLayout } from '@/layouts/AppLayout';

@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import { ArrowLeft, Award, FileQuestion, ImagePlus, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, Award, FileQuestion, ImagePlus, Plus, Save, Trash2 } from '@/components/icons';
 import { type ChangeEvent, type FormEvent, useState } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';

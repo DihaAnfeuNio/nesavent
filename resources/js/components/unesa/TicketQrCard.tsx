@@ -11,7 +11,7 @@ import {
     Pencil,
     ShieldCheck,
     User,
-} from 'lucide-react';
+} from '@/components/icons';
 import { QRCodeSVG } from 'qrcode.react';
 import { useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';

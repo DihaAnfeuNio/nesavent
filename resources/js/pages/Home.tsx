@@ -11,7 +11,7 @@ import {
     Ticket,
     Trophy,
     Users,
-} from 'lucide-react';
+} from '@/components/icons';
 import { type ComponentType, type FormEvent, useEffect, useRef, useState } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';

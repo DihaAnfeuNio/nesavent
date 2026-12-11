@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { AlertCircle, Award, Search, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Award, Search, ShieldCheck } from '@/components/icons';
 import { type FormEvent, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';

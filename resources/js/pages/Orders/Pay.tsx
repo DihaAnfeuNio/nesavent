@@ -1,5 +1,14 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { AlertTriangle, CheckCircle2, Clock, CreditCard, ExternalLink, QrCode, RefreshCw, XCircle } from 'lucide-react';
+import {
+    AlertTriangle,
+    CheckCircle2,
+    Clock,
+    CreditCard,
+    ExternalLink,
+    QrCode,
+    RefreshCw,
+    XCircle,
+} from '@/components/icons';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';

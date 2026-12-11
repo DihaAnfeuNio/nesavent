@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { GraduationCap, MapPin } from 'lucide-react';
+import { GraduationCap, MapPin } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import {
     AUDIENCE_LABELS,

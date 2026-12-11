@@ -1,5 +1,13 @@
 import { Link } from '@inertiajs/react';
-import { AlertTriangle, ArrowLeft, CalendarCheck2, CalendarClock, CalendarSearch, Mail, MapPin } from 'lucide-react';
+import {
+    AlertTriangle,
+    ArrowLeft,
+    CalendarCheck2,
+    CalendarClock,
+    CalendarSearch,
+    Mail,
+    MapPin,
+} from '@/components/icons';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';

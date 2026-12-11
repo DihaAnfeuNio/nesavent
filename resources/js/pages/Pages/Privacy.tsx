@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Shield } from 'lucide-react';
+import { Shield } from '@/components/icons';
 import { AppLayout } from '@/layouts/AppLayout';
 
 export default function Privacy() {

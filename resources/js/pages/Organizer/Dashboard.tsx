@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { AlertTriangle, CalendarPlus, CheckCircle2, Eye, QrCode, Settings2, Ticket } from 'lucide-react';
+import { AlertTriangle, CalendarPlus, CheckCircle2, Eye, QrCode, Settings2, Ticket } from '@/components/icons';
 import { DomainLink } from '@/components/DomainLink';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { buttonVariants } from '@/components/ui/button';

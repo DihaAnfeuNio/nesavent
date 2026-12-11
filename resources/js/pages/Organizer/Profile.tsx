@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import { ArrowLeft, Building2, ExternalLink, ImagePlus, Save } from 'lucide-react';
+import { ArrowLeft, Building2, ExternalLink, ImagePlus, Save } from '@/components/icons';
 import { type ChangeEvent, type FormEvent } from 'react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';

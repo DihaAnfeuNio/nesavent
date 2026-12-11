@@ -1,5 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { CheckCircle2, Menu, X } from 'lucide-react';
+import { CheckCircle2, Menu, X } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { DomainLink, type HostSide, inferHostContext } from '@/components/DomainLink';
 import { cn } from '@/lib/utils';

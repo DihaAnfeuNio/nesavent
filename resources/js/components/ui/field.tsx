@@ -1,4 +1,4 @@
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle } from '@/components/icons';
 import type { HTMLAttributes, LabelHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 

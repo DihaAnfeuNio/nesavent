@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { ArrowRight, Award, QrCode, Ticket, Users } from 'lucide-react';
+import { ArrowRight, Award, QrCode, Ticket, Users } from '@/components/icons';
 import { DomainLink } from '@/components/DomainLink';
 import { buttonVariants } from '@/components/ui/button';
 import { AppLayout } from '@/layouts/AppLayout';

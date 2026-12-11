@@ -1,5 +1,5 @@
 import { Head, usePage } from '@inertiajs/react';
-import { AlertCircle, ArrowLeft, Ticket } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Ticket } from '@/components/icons';
 import { DomainLink } from '@/components/DomainLink';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { buttonVariants } from '@/components/ui/button';

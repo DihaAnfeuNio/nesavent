@@ -1,4 +1,4 @@
-import { Camera, CameraOff, Keyboard } from 'lucide-react';
+import { Camera, CameraOff, Keyboard } from '@/components/icons';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';

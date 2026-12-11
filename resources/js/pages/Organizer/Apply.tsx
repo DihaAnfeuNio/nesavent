@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import { AlertTriangle, Building2, CheckCircle2, Clock, Send, XCircle } from 'lucide-react';
+import { AlertTriangle, Building2, CheckCircle2, Clock, Send, XCircle } from '@/components/icons';
 import type { FormEvent } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button, buttonVariants } from '@/components/ui/button';

@@ -1,4 +1,4 @@
-import { AlertTriangle, Ban, FileEdit, Info } from 'lucide-react';
+import { AlertTriangle, Ban, FileEdit, Info } from '@/components/icons';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 export function StatusBanner({ statusBanner }: { statusBanner: string | null }) {

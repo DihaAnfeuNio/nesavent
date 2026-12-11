@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Award, ChevronDown, HelpCircle, Users } from 'lucide-react';
+import { Award, ChevronDown, HelpCircle, Users } from '@/components/icons';
 import { AppLayout } from '@/layouts/AppLayout';
 
 interface FaqGroup {

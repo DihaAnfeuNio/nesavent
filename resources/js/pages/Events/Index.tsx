@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { CalendarSearch, ChevronLeft, ChevronRight, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { CalendarSearch, ChevronLeft, ChevronRight, RotateCcw, Search, SlidersHorizontal, X } from '@/components/icons';
 import { type FormEvent, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';

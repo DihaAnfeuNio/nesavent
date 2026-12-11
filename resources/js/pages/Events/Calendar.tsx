@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, MapPin } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, MapPin } from '@/components/icons';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

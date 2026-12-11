@@ -1,5 +1,5 @@
 import { Link, router } from '@inertiajs/react';
-import { Building2, CalendarDays, MapPin, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { Building2, CalendarDays, MapPin, RotateCcw, Search, SlidersHorizontal, X } from '@/components/icons';
 import { type FormEvent, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';

@@ -1,5 +1,5 @@
 import { router, useForm, usePage } from '@inertiajs/react';
-import { AlertTriangle, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
+import { AlertTriangle, ShieldCheck, Trash2, UserPlus, Users } from '@/components/icons';
 import { type FormEvent, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';

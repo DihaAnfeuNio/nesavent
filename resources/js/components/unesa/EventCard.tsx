@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { Bookmark, Gamepad2, Music, Palette, Presentation, Trophy, Users } from 'lucide-react';
+import { Bookmark, Gamepad2, Music, Palette, Presentation, Trophy, Users } from '@/components/icons';
 import type { ComponentType, MouseEvent } from 'react';
 import { CAMPUS_SHORT_LABELS, formatCompactDateTimeId, formatRupiah, getEventDateParts, posterUrl } from '@/lib/format';
 import type { EventCategory, PublicEventCard, SharedPageProps } from '@/types/nesavent';

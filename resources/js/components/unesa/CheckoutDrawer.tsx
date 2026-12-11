@@ -1,5 +1,5 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { AlertCircle, BellRing, CheckCircle2, Clock, GraduationCap, Minus, Plus, Ticket } from 'lucide-react';
+import { AlertCircle, BellRing, CheckCircle2, Clock, GraduationCap, Minus, Plus, Ticket } from '@/components/icons';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';

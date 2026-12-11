@@ -1,5 +1,5 @@
 import { Link, router, useForm } from '@inertiajs/react';
-import { CheckCircle2, GraduationCap, MailCheck, Save, Send, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, GraduationCap, MailCheck, Save, Send, ShieldAlert } from '@/components/icons';
 import { type FormEvent, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';

@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { CalendarDays, CheckCircle2, Info, MapPin } from 'lucide-react';
+import { CalendarDays, CheckCircle2, Info, MapPin } from '@/components/icons';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { AppLayout } from '@/layouts/AppLayout';
 
